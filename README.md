@@ -66,11 +66,10 @@ already configured in DSH.
   minute, so a five-minute opening address is about 1000–1200 characters instead
   of a two-sentence greeting.
 - Local CAM++ voice clustering into 发言人 1/2/3 (about 27 MB): consecutive
-  turns by one speaker are merged into one continuous block; a one-minute pass
-  re-corrects the whole conversation to join lines split by the 10-second ASR
-  window. Labels are suggestions, not identity recognition, and can be renamed
+  turns by one speaker split at a sentence ending after about 30 seconds; a
+  one-minute pass re-corrects only changed blocks. Labels are suggestions, not identity recognition, and can be renamed
   with an organization. Renaming a speaker can follow the voiceprint: every
-  record of that voice is relabeled and same-name identities are merged. A slot
+  record of that voice is relabeled; same-name identities remain independent. A slot
   with several participants is treated as people taking turns — the agenda never
   stamps several names onto one voice.
 - Optional microphone capture labelled **自己** (yourself), separate from the
@@ -237,6 +236,47 @@ protected or inaccessible sessions may not be detectable. Detection failure
 leaves system-audio recording available and reports a warning; use the manual
 switch in that case. Stopping a meeting drains both pending speech tails, and a
 capture failure stops both the system-audio and microphone helpers.
+
+## LLM quality and token use
+
+Calibration produces the closest meaningful sentences rather than a verbatim
+ASR copy. It removes nonsemantic fillers, false starts and redundant repetition,
+while preserving real references, meaningful short replies, negation, conditions,
+numbers and uncertainty. Explicit self-corrections follow the final intended
+statement. Pure-filler entries are hidden from effective transcripts and LLM
+context without translation/recovery calls. Original ASR remains archived in
+transcript.json with an omitted flag, including after history reload.
+
+System messages contain task rules; dynamic topics, schedules, speakers,
+glossaries, transcripts and web snippets are separate JSON reference material.
+Schedules describe plans, transcripts describe actual speech, and prior answers
+are context rather than independent evidence. Calibration uses a small read-only
+preceding window, input-sized batches and output budgets. Only missing entries
+recover; successful corrections and translations are reused. Transport failures
+use Host retries rather than repeated per-line calls. Truncated output is not
+published as complete; calibration can recover only unfinished entries.
+
+Minutes cover all transcript chunks instead of discarding the beginning. Beyond
+about 10k characters, bounded chunk notes are combined hierarchically. Up to 128
+notes are cached in memory per plugin instance; changed text, speaker labels,
+terminology, language or model invalidate the relevant notes. Initial full
+coverage can cost more than the old tail-only input, while regeneration reuses
+unchanged notes. Changes during generation invalidate stale results.
+
+Q&A includes previous answers and retrieves relevant original speech across the
+meeting plus a recent window (about 14k transcript characters), without duplicate
+translations. Missing retrieved evidence is not treated as proof that a topic
+was never discussed. Drafts respect user length preferences and role boundaries;
+duration is guidance, and insufficient material may produce a shorter draft or
+an explicit placeholder instead of invented facts or filler. Actual quality and
+cost depend on the selected model and meeting content.
+
+Speaker names and organizations never merge voiceprints. Selecting an existing
+name preserves the original acoustic identity; synchronization changes only that
+voiceprint, while turning it off edits only the selected block. Menus show IDs to
+distinguish namesakes. Unknown voices do not reuse manual identities by name.
+Historical voiceprints already merged by older versions cannot be reconstructed
+when their original provenance was not saved.
 
 ## License
 

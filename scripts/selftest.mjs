@@ -24,7 +24,9 @@ import { SpeakerClusterer } from '../lib/speaker.mjs';
 import {
   DEFAULT_SCRIPT_PROMPT,
   buildCueSystemPrompt,
+  buildCueUserPrompt,
   buildScriptSystemPrompt,
+  buildScriptUserPrompt,
   dueCues,
   formatScriptAgenda,
   markAgendaEntries,
@@ -55,6 +57,9 @@ const parsedCsv = parseAgenda(csv, 'agenda.csv');
 assert.equal(parsedCsv.entries.length, 1);
 assert.equal(parsedCsv.entries[0].topic, '病例分享');
 
+const fullScriptPrompt = (options) => `${buildScriptSystemPrompt(options)}\n${buildScriptUserPrompt(options)}`;
+const fullCuePrompt = (options) => `${buildCueSystemPrompt(options)}\n${buildCueUserPrompt(options)}`;
+
 // --- user-only speech drafts (讲词) ---------------------------------------
 assert.equal(normalizePersonName(' 张 医 生 '), '张医生');
 assert.equal(nameMatches('张医生（市医院）', '张医生'), true);
@@ -63,7 +68,7 @@ assert.equal(nameMatches('张医生', '李主任'), false);
 assert.equal(nameMatches('', '张医生'), false);
 const marked = markAgendaEntries(parsed.entries, '张医生');
 assert.deepEqual(marked.map((item) => item.mine), [true, false, false]);
-const scriptPrompt = buildScriptSystemPrompt({
+const scriptPrompt = fullScriptPrompt({
   entries: parsed.entries,
   userName: '张医生',
   userOrg: '市医院',
@@ -72,12 +77,12 @@ const scriptPrompt = buildScriptSystemPrompt({
   domainLabel: '医学',
   prompt: ''
 });
-assert.match(scriptPrompt, /我的姓名：张医生（市医院）/);
+assert.match(scriptPrompt, /userName.*张医生.*市医院/);
 assert.match(scriptPrompt, /［我的环节］/);
 assert.match(scriptPrompt, /只输出我的讲词/);
 assert.match(scriptPrompt, /14:00-14:30 张医生（市医院）：创面修复病例分享/);
 assert.ok(scriptPrompt.includes(DEFAULT_SCRIPT_PROMPT));
-const customPrompt = buildScriptSystemPrompt({
+const customPrompt = fullScriptPrompt({
   entries: parsed.entries,
   userName: '张医生',
   prompt: '每段讲词不超过 80 字，语气更轻松'
@@ -93,12 +98,12 @@ const fiveMinuteSlot = {
   topic: '开场致辞',
   participants: [{ name: '张医生', org: '市医院' }]
 };
-const sizedScript = buildScriptSystemPrompt({
+const sizedScript = fullScriptPrompt({
   entries: [fiveMinuteSlot],
   userName: '张医生',
   prompt: ''
 });
-assert.match(sizedScript, /（5 分钟）/);
+assert.match(sizedScript, /"duration":5/);
 assert.match(sizedScript, /应写约 950–1200 字/);
 const liAgenda = formatScriptAgenda(parsed.entries, '李主任').split('\n');
 assert.ok(!liAgenda[0].includes('［我的环节］'));
@@ -121,7 +126,7 @@ assert.deepEqual(hostClosing.map((item) => item.kind), ['closing']);
 const speakerDue = dueCues({ entries: cueAgenda, role: 'speaker', userName: '我', minutes: 958 });
 assert.deepEqual(speakerDue.map((item) => item.kind), ['thanks']);
 assert.equal(dueCues({ entries: cueAgenda, role: 'speaker', userName: '我', minutes: 898 }).length, 0);
-const hostCuePrompt = buildCueSystemPrompt({
+const hostCuePrompt = fullCuePrompt({
   kind: 'transition',
   role: 'host',
   entry: cueAgenda[1],
@@ -135,7 +140,7 @@ const hostCuePrompt = buildCueSystemPrompt({
 });
 assert.match(hostCuePrompt, /总结刚刚结束环节/);
 assert.match(hostCuePrompt, /张医生：我们做了 32 例/);
-const thanksCuePrompt = buildCueSystemPrompt({ kind: 'thanks', role: 'speaker', entry: cueAgenda[2], entries: cueAgenda, userName: '我' });
+const thanksCuePrompt = fullCuePrompt({ kind: 'thanks', role: 'speaker', entry: cueAgenda[2], entries: cueAgenda, userName: '我' });
 assert.match(thanksCuePrompt, /感谢主持人的介绍/);
 assert.doesNotMatch(thanksCuePrompt, /总结刚刚结束环节/);
 
@@ -149,7 +154,7 @@ const fiveMinuteOpening = {
   topic: '开场致辞',
   participants: [{ name: '我', org: '本院' }]
 };
-const openingWithDuration = buildCueSystemPrompt({
+const openingWithDuration = fullCuePrompt({
   kind: 'opening',
   role: 'host',
   entry: fiveMinuteOpening,
@@ -158,9 +163,9 @@ const openingWithDuration = buildCueSystemPrompt({
   domainLabel: '医学',
   nowClock: '19:00'
 });
-assert.match(openingWithDuration, /共 5 分钟/);
+assert.match(openingWithDuration, /"durationMinutes":5/);
 assert.match(openingWithDuration, /950–1200 字/);
-const fifteenSecondThanks = buildCueSystemPrompt({
+const fifteenSecondThanks = fullCuePrompt({
   kind: 'thanks',
   role: 'speaker',
   entry: fiveMinuteOpening,
@@ -423,6 +428,65 @@ await service.renameSpeaker('sp1', '张医生', '市医院');
 const storedTurns = JSON.parse(await fsp.readFile(path.join(meetingDir, 'turns.json'), 'utf8'));
 assert.equal(storedTurns[0].speakerName, '张医生');
 
+// Names are labels, never evidence that two acoustic clusters are the same.
+// Picking the same roster/known speaker for two voices must preserve both ids
+// and centroids, including after a history round trip.
+const independentVoices = new SpeakerClusterer();
+const voiceA = independentVoices.create(vector(0.2));
+const voiceB = independentVoices.create(vector(2.1));
+const centroidsBefore = independentVoices.speakers.map((speaker) => Array.from(speaker.centroid));
+const voiceMeeting = { ...serviceMeeting, id: '20260101-000000-bbbb',
+  dir: path.join(tmpRoot, '20260101-000000-bbbb'), clusterer: independentVoices,
+  speakersList: independentVoices.list(), transcript: [
+    makeLine('v1', voiceA.id, voiceA.name, '第一条声纹。', 0),
+    makeLine('v2', voiceB.id, voiceB.name, '第二条声纹。', 4000)
+  ], turns: [], turnSeq: 0, summary: { ...serviceMeeting.summary } };
+await fsp.mkdir(voiceMeeting.dir, { recursive: true });
+service.active = voiceMeeting;
+for (const line of voiceMeeting.transcript) service.recomposeTurn(voiceMeeting, service.findOrCreateTurn(voiceMeeting, line));
+await service.renameSpeaker(voiceA.id, '同一个误指定姓名', '同一单位');
+await service.renameSpeaker(voiceB.id, '同一个误指定姓名', '同一单位');
+assert.equal(voiceMeeting.speakersList.length, 2);
+assert.deepEqual(independentVoices.speakers.map((speaker) => Array.from(speaker.centroid)), centroidsBefore);
+await service.renameSpeaker(voiceA.id, '更正甲', '甲单位');
+assert.equal(voiceMeeting.turns[1].speakerName, '同一个误指定姓名');
+assert.equal(voiceMeeting.transcript[1].speakerId, voiceB.id);
+await service.setTurnSpeaker(voiceMeeting.turns[0].id, voiceB.id, {}, { sync: true });
+assert.equal(voiceMeeting.turns[0].speakerId, voiceA.id);
+await service.renameSpeaker(voiceA.id, '再次更正甲', '甲单位');
+assert.equal(voiceMeeting.turns[1].speakerName, '同一个误指定姓名');
+await service.setTurnSpeaker(voiceMeeting.turns[0].id, null, { name: '仅本段名字', org: '本段单位' }, { sync: false });
+assert.equal(voiceMeeting.turns[0].voiceprintId, voiceA.id);
+assert.equal(voiceMeeting.turns[0].speakerId, voiceA.id);
+assert.equal(independentVoices.find(voiceA.id).name, '再次更正甲');
+await service.renameSpeaker(voiceB.id, '更正乙', '乙单位');
+assert.equal(voiceMeeting.turns[0].speakerName, '仅本段名字');
+assert.deepEqual(independentVoices.speakers.map((speaker) => Array.from(speaker.centroid)), centroidsBefore);
+voiceMeeting.status = 'ended';
+await service.persistMeta(voiceMeeting);
+await service.load(voiceMeeting.id);
+await service.renameSpeaker(voiceA.id, '历史更正甲', '甲单位');
+assert.equal(service.active.turns[0].voiceprintId, voiceA.id);
+assert.equal(service.active.turns[1].speakerName, '更正乙');
+assert.equal(service.active.speakersList.length, 2);
+// Pure fillers stay in the raw disk archive, but never return to effective
+// transcript/context, even if a crash left an older turns.json behind.
+const filler = service.active.transcript[0];
+const fillerRaw = filler.raw;
+service.omitFillerLine(service.active, filler);
+await service.persistTranscript(service.active);
+assert.equal(filler.raw, fillerRaw);
+assert.equal(service.snapshot().active.transcript.some((line) => line.id === filler.id), false);
+assert.ok(!service.cueTranscript(service.active).includes(fillerRaw));
+for (const key of ['transcriptTimer', 'turnsTimer']) {
+  if (service.active[key]) clearTimeout(service.active[key]);
+}
+await service.load(voiceMeeting.id);
+assert.equal(service.active.transcript.find((line) => line.id === filler.id).omitted, true);
+assert.equal(service.snapshot().active.transcript.some((line) => line.id === filler.id), false);
+assert.ok(!service.active.turns.some((turn) => turn.lines.some((line) => line.id === filler.id)));
+service.active = serviceMeeting;
+
 // Calibration punctuation closes a speaker block at the first sentence end
 // at/after 30 s; text, raw ASR and translations survive an internal line cut.
 const longLines = [0, 20000, 40000].map((start, index) => ({
@@ -455,10 +519,29 @@ assert.equal(splitCorrectedLine(longLines[0], { offset: longLines[0].text.length
 for (const turn of serviceMeeting.turns) {
   turn.refinedText = turn.text;
   turn.refinedThroughLineId = turn.lines.at(-1).id;
+  turn.refinedSourceKey = service.refineSourceKey(serviceMeeting, turn);
 }
 assert.equal(service.selectTurnsForRefine(serviceMeeting).length, 0);
-serviceMeeting.turns.at(-1).refinedThroughLineId = null;
+serviceMeeting.turns.at(-1).refinedSourceKey = null;
 assert.equal(service.selectTurnsForRefine(serviceMeeting).length, 1);
+const changingTurn = serviceMeeting.turns.at(-1);
+serviceMeeting.newSinceRefine = 2;
+service.ai.refineTurns = async (turns) => {
+  changingTurn.lines[0].text += '新增事实';
+  serviceMeeting.newSinceRefine += 1;
+  return new Map(turns.map((turn) => [turn.id, '不应覆盖的新旧冲突结果']));
+};
+await service.refineConversation(serviceMeeting, { final: true });
+assert.notEqual(changingTurn.refinedText, '不应覆盖的新旧冲突结果');
+assert.equal(serviceMeeting.newSinceRefine, 1);
+assert.equal(service.selectTurnsForRefine(serviceMeeting).length, 1);
+service.ai.summarize = async () => {
+  changingTurn.text += '生成期间发生的修改';
+  return '不应发布的过时纪要';
+};
+await service.runSummary(serviceMeeting, { final: true });
+assert.notEqual(serviceMeeting.summary.markdown, '不应发布的过时纪要');
+assert.match(serviceMeeting.summary.error, /SUMMARY_SOURCE_CHANGED/);
 
 // Both batch calibration and its single-line recovery receive the topic,
 // structured schedule and actual speaker identity.
@@ -469,12 +552,12 @@ service.ai.stream = async (input) => {
 };
 const calibrationOptions = { domain: 'medical', topic: '测试会议主题', agendaEntries: serviceAgenda.entries, targetLang: 'off' };
 await service.ai.correctAndTranslate([{ id: 'l1', raw: '校正内容', speakerName: '李讲者', speakerOrg: '测试单位' }], calibrationOptions);
-assert.match(calibrationPrompt.system, /测试会议主题/);
-assert.match(calibrationPrompt.system, /病例/);
+assert.match(JSON.stringify(calibrationPrompt.messages), /测试会议主题/);
+assert.match(JSON.stringify(calibrationPrompt.messages), /病例/);
 assert.match(calibrationPrompt.messages[0].content[0].text, /李讲者.*测试单位/);
 await service.ai.correctOne({ raw: '校正内容', speakerName: '李讲者' }, calibrationOptions);
-assert.match(calibrationPrompt.system, /李讲者/);
-assert.match(calibrationPrompt.system, /病例/);
+assert.match(JSON.stringify(calibrationPrompt.messages), /李讲者/);
+assert.match(JSON.stringify(calibrationPrompt.messages), /病例/);
 
 // Detection enables only on an external active session, never after an
 // explicit manual off or after a meeting ends while detection is in flight.
@@ -567,4 +650,4 @@ const idD = idClusterer.create(vector(4.1));
 assert.ok(![idA.id, idB.id, idC.id].includes(idD.id), `reused id ${idD.id}`);
 assert.equal(idClusterer.list().filter((speaker) => speaker.id === idD.id).length, 1);
 
-console.log('selftest: agenda, scripts, speakers, audio/VAD, echo gating, editable records, structured start, capture cleanup, sentence splitting, calibration context and microphone detection all passed');
+console.log('selftest: agenda, scripts, speakers, audio/VAD, echo gating, editable records, structured start, capture cleanup, sentence splitting, calibration context, independent voice labels, filler archives and microphone detection all passed');

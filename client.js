@@ -1054,13 +1054,13 @@
                   return h('button', {
                     key: speaker.id, type: 'button', className: 'dshm-menuItem',
                     'data-current': turn.speakerId === speaker.id ? 'true' : 'false',
-                    onClick: function () { props.onPickSpeaker(turn.id, speaker.id); }
-                  }, (speaker.name || '未命名') + (speaker.org ? '（' + speaker.org + '）' : ''));
+                    onClick: function () { props.onPickSpeaker(turn.id, speaker.id, syncVoiceprint === true); }
+                  }, (speaker.name || '未命名') + (speaker.org ? '（' + speaker.org + '）' : '') + ' · ' + speaker.id.toUpperCase());
                 }),
                 h('button', {
                   key: 'self', type: 'button', className: 'dshm-menuItem',
                   'data-current': turn.speakerId === 'self' ? 'true' : 'false',
-                  onClick: function () { props.onPickSpeaker(turn.id, 'self'); }
+                  onClick: function () { props.onPickSpeaker(turn.id, 'self', syncVoiceprint === true); }
                 }, '自己（我的麦克风）'),
                 h('button', {
                   key: 'none', type: 'button', className: 'dshm-menuItem',
@@ -1865,8 +1865,8 @@
           }
 
           // Same for speakers: click a name and pick the right person.
-          function pickTurnSpeaker(turnId, speakerId) {
-            api(API.turnSpeaker, { turnId: turnId, speakerId: speakerId }).then(function (payload) {
+          function pickTurnSpeaker(turnId, speakerId, sync) {
+            api(API.turnSpeaker, { turnId: turnId, speakerId: speakerId, sync: sync === true }).then(function (payload) {
               if (payload.state) setSnapshot(payload.state);
               setSpeakerMenuTurn('');
             }).catch(function (error) {
@@ -3160,7 +3160,7 @@
               return h('div', { className: 'dshm-empty' },
                 h('span', { className: active.status === 'listening' ? 'dshm-dot' : 'dshm-spinner', 'data-tone': 'live' }),
                 h('div', { className: 'dshm-emptyTitle' }, active.status === 'listening' ? '正在等待第一句话…' : '还没有转写内容'),
-                h('p', { className: 'dshm-muted' }, '开始说话后，同一个人的连续发言会合并成一个发言块；识别和校正会自动完成。')
+                h('p', { className: 'dshm-muted' }, '开始说话后自动识别和校正；同一人的发言约30秒后在句末分段。')
               );
             }
             var lastTurn = visibleTurns[visibleTurns.length - 1];
@@ -3186,7 +3186,7 @@
               refine.status === 'refining'
                 ? h('div', { className: 'dshm-recognizing' },
                   h('span', { className: 'dshm-spinner' }),
-                  h('span', null, '正在按整段会话二次校正（会合并被 10 秒切开的句子）…'))
+                  h('span', null, '正在校正有变化的发言段…'))
                 : null,
               recognizing
                 ? h('div', { className: 'dshm-recognizing' },
