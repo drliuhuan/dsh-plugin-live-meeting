@@ -184,6 +184,18 @@ const streamAi = new MeetingAi({ get(name) {
   } };
 } });
 await assert.rejects(streamAi.stream({ messages: [], maxTokens: 20 }), (error) => error.code === 'LLM_OUTPUT_TRUNCATED' && error.partialText === '未完成输出');
+let summaryAttempts = 0;
+const retryAi = new MeetingAi({ get(name) {
+  if (name === 'agentDefaultModel') return { currentSelection: () => ({ provider: 'mock', model: 'mock' }) };
+  if (name === 'llm') return { async *stream(request) {
+    summaryAttempts += 1;
+    yield { type: 'text-delta', text: summaryAttempts === 1 ? '未完成' : '完整纪要。' };
+    yield { type: 'finish', reason: { kind: summaryAttempts === 1 ? 'length' : 'stop' } };
+    if (summaryAttempts === 2) assert.equal(request.maxTokens, 10000);
+  } };
+} });
+assert.equal((await retryAi.stream({ messages: [], system: '纪要', maxTokens: 1000, purpose: 'meeting-summary' })).text, '完整纪要。');
+assert.equal(summaryAttempts, 2);
 const arbitrary = 'A😀一。\n'.repeat(6000);
 const chunks = textChunks(arbitrary, 500);
 assert.equal(chunks.join(''), arbitrary);

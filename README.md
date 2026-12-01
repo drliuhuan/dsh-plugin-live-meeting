@@ -281,3 +281,5 @@ when their original provenance was not saved.
 ## License
 
 MIT
+
+Minutes that hit the output limit retry once with a 10,000-token ceiling and a concise complete-document target. A second truncation remains an error.
