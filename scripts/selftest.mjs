@@ -440,6 +440,24 @@ const started = await service.start({ micEnabled: false, agendaText: renderedMul
 assert.equal(started.active.agenda.entries.length, 1);
 assert.equal(started.active.agenda.entries[0].participants.length, 2);
 assert.equal(started.active.agenda.parsedBy, 'manual');
+// Stop must drain both VAD tails even though ordinary enqueue is disabled.
+const tailSources = [];
+service.transcribeSegment = async (_meeting, _segment, source) => { tailSources.push(source); };
+service.waitForCorrections = async () => {};
+service.refineConversation = async () => {};
+service.runSummary = async () => {};
+const tailSegment = { samples: new Float32Array(16000), startMs: 0, endMs: 1000 };
+service.active.vad = { flush: () => [tailSegment] };
+service.active.micVad = { flush: () => [tailSegment] };
+await service.stop();
+assert.deepEqual(tailSources, ['loopback', 'mic']);
+let stoppedMic = false;
+service.active.status = 'listening';
+service.active.micHandle = { stop() { stoppedMic = true; } };
+service.failMeeting(service.active, new Error('capture disconnected'));
+assert.equal(stoppedMic, true);
+assert.equal(service.active.micHandle, null);
+assert.equal(service.active.micEnabled, false);
 service.dispose();
 // start() fires a few fire-and-forget writes; let them settle before cleanup.
 await new Promise((resolve) => setTimeout(resolve, 80));
