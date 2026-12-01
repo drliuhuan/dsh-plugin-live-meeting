@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
@@ -97,6 +98,101 @@ namespace DshMeeting
                 out ulong devicePosition, out ulong qpcPosition);
             [PreserveSig] int ReleaseBuffer(uint numFrames);
             [PreserveSig] int GetNextPacketSize(out uint numFrames);
+        }
+
+        [ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IAudioSessionManager2
+        {
+            [PreserveSig] int GetAudioSessionControl(IntPtr guid, uint flags, out IntPtr control);
+            [PreserveSig] int GetSimpleAudioVolume(IntPtr guid, uint flags, out IntPtr volume);
+            [PreserveSig] int GetSessionEnumerator(out IAudioSessionEnumerator sessions);
+        }
+
+        [ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IAudioSessionEnumerator
+        {
+            [PreserveSig] int GetCount(out int count);
+            [PreserveSig] int GetSession(int index, out IAudioSessionControl session);
+        }
+
+        [ComImport, Guid("F4B1A599-7266-4319-A8CA-E70ACB11E8CD"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IAudioSessionControl
+        {
+            [PreserveSig] int GetState(out int state);
+        }
+
+        [ComImport, Guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IAudioSessionControl2
+        {
+            [PreserveSig] int GetState(out int state);
+            [PreserveSig] int GetDisplayName([MarshalAs(UnmanagedType.LPWStr)] out string name);
+            [PreserveSig] int SetDisplayName([MarshalAs(UnmanagedType.LPWStr)] string name, ref Guid context);
+            [PreserveSig] int GetIconPath([MarshalAs(UnmanagedType.LPWStr)] out string path);
+            [PreserveSig] int SetIconPath([MarshalAs(UnmanagedType.LPWStr)] string path, ref Guid context);
+            [PreserveSig] int GetGroupingParam(out Guid grouping);
+            [PreserveSig] int SetGroupingParam(ref Guid grouping, ref Guid context);
+            [PreserveSig] int RegisterAudioSessionNotification(IntPtr events);
+            [PreserveSig] int UnregisterAudioSessionNotification(IntPtr events);
+            [PreserveSig] int GetSessionIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string id);
+            [PreserveSig] int GetSessionInstanceIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string id);
+            [PreserveSig] int GetProcessId(out uint pid);
+        }
+
+        private static List<string> ActiveMicrophones(IMMDeviceEnumerator enumerator, int hostPid)
+        {
+            var result = new List<string>();
+            IMMDeviceCollection devices;
+            Marshal.ThrowExceptionForHR(enumerator.EnumAudioEndpoints(1, 1, out devices));
+            uint count;
+            Marshal.ThrowExceptionForHR(devices.GetCount(out count));
+            for (uint i = 0; i < count; i++)
+            {
+                IMMDevice device = null;
+                object managerObject = null;
+                IAudioSessionEnumerator sessions = null;
+                try
+                {
+                    Marshal.ThrowExceptionForHR(devices.Item(i, out device));
+                    Guid iid = new Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F");
+                    Marshal.ThrowExceptionForHR(device.Activate(ref iid, 0x17, IntPtr.Zero, out managerObject));
+                    Marshal.ThrowExceptionForHR(((IAudioSessionManager2)managerObject).GetSessionEnumerator(out sessions));
+                    int sessionCount;
+                    Marshal.ThrowExceptionForHR(sessions.GetCount(out sessionCount));
+                    string deviceId;
+                    Marshal.ThrowExceptionForHR(device.GetId(out deviceId));
+                    for (int j = 0; j < sessionCount; j++)
+                    {
+                        IAudioSessionControl control = null;
+                        try
+                        {
+                            Marshal.ThrowExceptionForHR(sessions.GetSession(j, out control));
+                            int state;
+                            Marshal.ThrowExceptionForHR(control.GetState(out state));
+                            if (state != 1) continue; // AudioSessionStateActive
+                            uint pid;
+                            int hr = ((IAudioSessionControl2)control).GetProcessId(out pid);
+                            if (hr < 0 || pid == 0 || pid == hostPid) continue;
+                            string name = "pid-" + pid;
+                            try
+                            {
+                                using (Process process = Process.GetProcessById((int)pid)) name = process.ProcessName;
+                            }
+                            catch { /* process exited or inaccessible */ }
+                            if (String.Equals(name, "LoopbackCapture", StringComparison.OrdinalIgnoreCase)) continue;
+                            result.Add(deviceId + "\t" + pid + "\t" + name);
+                        }
+                        finally { if (control != null) Marshal.ReleaseComObject(control); }
+                    }
+                }
+                finally
+                {
+                    if (sessions != null) Marshal.ReleaseComObject(sessions);
+                    if (managerObject != null) Marshal.ReleaseComObject(managerObject);
+                    if (device != null) Marshal.ReleaseComObject(device);
+                }
+            }
+            Marshal.ReleaseComObject(devices);
+            return result;
         }
 
         [StructLayout(LayoutKind.Sequential, Pack = 1)]
@@ -223,6 +319,13 @@ namespace DshMeeting
             {
                 object enumeratorObject = new MMDeviceEnumeratorComObject();
                 IMMDeviceEnumerator enumerator = (IMMDeviceEnumerator)enumeratorObject;
+                if (HasFlag(args, "--mic-activity"))
+                {
+                    int hostPid;
+                    Int32.TryParse(Arg(args, "--exclude-pid"), out hostPid);
+                    File.WriteAllLines(Arg(args, "--out"), ActiveMicrophones(enumerator, hostPid).ToArray(), new UTF8Encoding(false));
+                    return 0;
+                }
                 string source = Arg(args, "--source");
                 bool microphone = String.Equals(source, "mic", StringComparison.OrdinalIgnoreCase);
                 int dataFlow = microphone ? 1 : 0;

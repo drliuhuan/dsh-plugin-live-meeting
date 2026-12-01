@@ -74,8 +74,8 @@ already configured in DSH.
   with several participants is treated as people taking turns — the agenda never
   stamps several names onto one voice.
 - Optional microphone capture labelled **自己** (yourself), separate from the
-  meeting speakers, with a **microphone switch right before 开始听会** (on by
-  default). Echo from the speakers is suppressed: the loopback stream is the
+  meeting speakers, with a **microphone switch right before 开始听会**. Manual
+  capture starts off; automatic detection starts on by default. Echo from the speakers is suppressed: the loopback stream is the
   reference, and a microphone utterance that is only a delayed copy of it is
   dropped before recognition (see *Echo suppression*).
 - Per-line translation is **off by default**; English, Simplified Chinese,
@@ -140,7 +140,8 @@ PDF, Word, **PPT**, Excel, ODF, screenshots); the pages are rendered to images a
 structured agenda (and into the meeting topic, domain and the user's role), then
 confirmation in an editable table — start/end time, speaker, organization and
 topic can all be changed, rows added or removed. The microphone switch sits right
-before **开始听会** and is on by default.
+before **开始听会**. By default it turns on automatically when another application
+starts an active microphone session while listening.
 
 As soon as that is confirmed, a host — or whoever owns the first agenda slot —
 gets their first cue card (opening / thanks) immediately, without starting the
@@ -209,6 +210,33 @@ node scripts/build-native.mjs --check
 
 `client.js` is loaded as a classic script through DSH's module loader; reload the
 page after editing it. Host modules are reloaded by DSH HMR.
+
+## Speech blocks and automatic microphone capture
+
+A continuous speaker block closes at the first sentence ending at or after
+30 seconds, using calibrated punctuation. Text after that sentence moves into
+the next block. Without a reliable sentence ending, a 60-second fallback bounds
+the block. SenseVoice has no word timestamps: sentence times, raw-ASR fragment
+boundaries and translation fragment boundaries are estimated by character
+position. Every character is retained, but raw text and translations can be cut
+inside a word. Calibration includes the meeting topic, structured agenda and
+speaker name; unchanged refined blocks are not submitted repeatedly.
+
+Automatic microphone detection is enabled by default and polls Windows WASAPI
+capture sessions every three seconds **only while listening**. It excludes the
+plugin helper and host, and enables capture when another process has an active
+session. It uses that session's device unless you selected a microphone. The
+initial manual-capture switch is off. You can disable automatic detection in
+setup/settings. Manually switching capture off suppresses automatic activation
+for the rest of that meeting; manually switching it on resumes normal operation.
+Automatic activation does not stop capture when the other application stops.
+
+An active capture session means an application opened the microphone; it does
+not reliably indicate whether its meeting mute button is on. Exclusive-mode,
+protected or inaccessible sessions may not be detectable. Detection failure
+leaves system-audio recording available and reports a warning; use the manual
+switch in that case. Stopping a meeting drains both pending speech tails, and a
+capture failure stops both the system-audio and microphone helpers.
 
 ## License
 

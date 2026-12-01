@@ -718,7 +718,8 @@
       webSearch: source.webSearch !== false,
       speakers: source.speakers !== false,
       speakerThreshold: typeof source.speakerThreshold === 'number' ? source.speakerThreshold : 0.66,
-      micEnabled: source.micEnabled !== false,
+      micEnabled: source.micEnabled === true,
+      autoMic: source.autoMic !== false,
       micDeviceId: typeof source.micDeviceId === 'string' ? source.micDeviceId : '',
       deviceId: typeof source.deviceId === 'string' ? source.deviceId : '',
       sensitivity: typeof source.sensitivity === 'number' ? source.sensitivity : 0.5
@@ -741,6 +742,7 @@
       speakers: active.speakersEnabled !== false,
       speakerThreshold: typeof active.speakerThreshold === 'number' ? active.speakerThreshold : 0.66,
       micEnabled: active.micEnabled !== false,
+      autoMic: active.autoMic !== false,
       micDeviceId: active.micDeviceId || '',
       deviceId: active.deviceId || '',
       sensitivity: typeof active.sensitivity === 'number' ? active.sensitivity : 0.5
@@ -2759,7 +2761,11 @@
                     type: 'checkbox', checked: form.micEnabled !== false,
                     onChange: function (event) { update('micEnabled', event.target.checked); if (!micDevices.length) refreshDevices(); }
                   }),
-                  '同时采集我的麦克风（默认开启，我的发言标为「自己」）'),
+                  '立即采集我的麦克风（我的发言标为「自己」）'),
+                h('label', { className: 'dshm-check', style: { marginTop: '8px' } },
+                  h('input', { type: 'checkbox', checked: form.autoMic !== false,
+                    onChange: function (event) { update('autoMic', event.target.checked); } }),
+                  '听会时，检测到其他应用使用麦克风后自动开启收音'),
                 h('div', { className: 'dshm-row', style: { marginTop: '8px' } },
                   h('button', {
                     type: 'button', className: 'dshm-btn', 'data-kind': 'primary',
@@ -3002,7 +3008,11 @@
                   }),
                   '采集我的麦克风（我的发言标为「自己」；建议戴耳机，避免重复收录会议声音）'
                 ),
-                form.micEnabled
+                h('label', { className: 'dshm-check', style: { marginTop: '6px' } },
+                  h('input', { type: 'checkbox', checked: form.autoMic !== false,
+                    onChange: function (event) { update('autoMic', event.target.checked); } }),
+                  '其他应用使用麦克风时自动开启（手动关闭后，本场会议暂停自动开启）'),
+                (form.micEnabled || form.autoMic)
                   ? h('div', { className: 'dshm-field', style: { marginTop: '8px' } },
                     h('span', null, '麦克风设备'),
                     h('select', {

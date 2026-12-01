@@ -18,6 +18,7 @@ import {
 } from '../lib/agenda.mjs';
 import { EchoGate, correlation, textSimilarity } from '../lib/aec.mjs';
 import { MeetingService, normalizeSettings } from '../lib/meeting.mjs';
+import { sentenceCut, splitCorrectedLine } from '../lib/turns.mjs';
 import { extractOfficeText } from '../lib/office.mjs';
 import { SpeakerClusterer } from '../lib/speaker.mjs';
 import {
@@ -422,6 +423,91 @@ await service.renameSpeaker('sp1', '张医生', '市医院');
 const storedTurns = JSON.parse(await fsp.readFile(path.join(meetingDir, 'turns.json'), 'utf8'));
 assert.equal(storedTurns[0].speakerName, '张医生');
 
+// Calibration punctuation closes a speaker block at the first sentence end
+// at/after 30 s; text, raw ASR and translations survive an internal line cut.
+const longLines = [0, 20000, 40000].map((start, index) => ({
+  ...makeLine(`l${index + 1}`, 'sp1', '张医生', '前半句。后半句。', start),
+  endMs: start + 20000, translation: 'First sentence. Second sentence.'
+}));
+const originals = Object.fromEntries(['text', 'raw', 'translation'].map((key) => [key, longLines.map((line) => line[key]).join('')]));
+serviceMeeting.transcript = longLines;
+serviceMeeting.turns = [];
+serviceMeeting.turnSeq = 0;
+serviceMeeting.lineSeq = 3;
+for (const line of longLines) service.findOrCreateTurn(serviceMeeting, line);
+service.splitLongTurns(serviceMeeting);
+assert.equal(serviceMeeting.turns.length, 2);
+assert.equal(serviceMeeting.turns[0].endMs, 30000);
+assert.equal(serviceMeeting.turns[1].startMs, 30000);
+for (const key of ['text', 'raw', 'translation']) {
+  assert.equal(serviceMeeting.transcript.map((line) => line[key]).join(''), originals[key]);
+}
+assert.equal(new Set(serviceMeeting.transcript.map((line) => line.id)).size, serviceMeeting.transcript.length);
+assert.ok(serviceMeeting.turns.every((turn) => turn.lines.every((line) => line.turnId === turn.id)));
+const stableIds = serviceMeeting.turns.map((turn) => turn.id);
+service.splitLongTurns(serviceMeeting);
+assert.deepEqual(serviceMeeting.turns.map((turn) => turn.id), stableIds);
+assert.equal(sentenceCut({ text: '没有标点', startMs: 40000, endMs: 60000 }, 0).at, 60000);
+assert.equal(sentenceCut({ text: '短句。', startMs: 0, endMs: 5000 }, 0), null);
+assert.equal(sentenceCut({ text: '版本3.14仍在使用', startMs: 20000, endMs: 40000 }, 0), null);
+assert.equal(sentenceCut({ text: '无标点的长段内容', startMs: 40000, endMs: 80000 }, 0).at, 60000);
+assert.equal(splitCorrectedLine(longLines[0], { offset: longLines[0].text.length, at: longLines[0].endMs }, 'unused').length, 1);
+for (const turn of serviceMeeting.turns) {
+  turn.refinedText = turn.text;
+  turn.refinedThroughLineId = turn.lines.at(-1).id;
+}
+assert.equal(service.selectTurnsForRefine(serviceMeeting).length, 0);
+serviceMeeting.turns.at(-1).refinedThroughLineId = null;
+assert.equal(service.selectTurnsForRefine(serviceMeeting).length, 1);
+
+// Both batch calibration and its single-line recovery receive the topic,
+// structured schedule and actual speaker identity.
+let calibrationPrompt;
+service.ai.stream = async (input) => {
+  calibrationPrompt = input;
+  return { text: input.purpose === 'meeting-correct-one' ? '校正内容。' : '<<<l1>>>\n校正内容。\n<<<translation>>>\n\n<<<end>>>' };
+};
+const calibrationOptions = { domain: 'medical', topic: '测试会议主题', agendaEntries: serviceAgenda.entries, targetLang: 'off' };
+await service.ai.correctAndTranslate([{ id: 'l1', raw: '校正内容', speakerName: '李讲者', speakerOrg: '测试单位' }], calibrationOptions);
+assert.match(calibrationPrompt.system, /测试会议主题/);
+assert.match(calibrationPrompt.system, /病例/);
+assert.match(calibrationPrompt.messages[0].content[0].text, /李讲者.*测试单位/);
+await service.ai.correctOne({ raw: '校正内容', speakerName: '李讲者' }, calibrationOptions);
+assert.match(calibrationPrompt.system, /李讲者/);
+assert.match(calibrationPrompt.system, /病例/);
+
+// Detection enables only on an external active session, never after an
+// explicit manual off or after a meeting ends while detection is in flight.
+serviceMeeting.status = 'listening';
+serviceMeeting.autoMic = true;
+serviceMeeting.micEnabled = false;
+service.detectMicrophones = async () => [];
+let micStarts = 0;
+service.startMicCapture = async (meeting) => { micStarts += 1; meeting.micHandle = { stop() {} }; };
+await service.pollMicActivity(serviceMeeting);
+assert.equal(micStarts, 0);
+service.detectMicrophones = async () => [{ deviceId: 'test-mic', pid: 42, name: 'meeting-app' }];
+await service.pollMicActivity(serviceMeeting);
+assert.equal(micStarts, 1);
+assert.equal(serviceMeeting.micDeviceId, 'test-mic');
+await service.setMicEnabled(false);
+await service.pollMicActivity(serviceMeeting);
+assert.equal(micStarts, 1);
+serviceMeeting.micAutoSuppressed = false;
+service.detectMicrophones = async () => { serviceMeeting.status = 'ended'; return [{ deviceId: 'test-mic' }]; };
+await service.pollMicActivity(serviceMeeting);
+assert.equal(micStarts, 1);
+serviceMeeting.status = 'listening';
+service.detectMicrophones = async () => { throw new Error('access denied'); };
+await service.pollMicActivity(serviceMeeting);
+assert.match(serviceMeeting.micActivity.error, /access denied/);
+assert.equal(micStarts, 1);
+service.startMicMonitor(serviceMeeting);
+assert.ok(serviceMeeting.micMonitorTimer);
+service.stopMicMonitor(serviceMeeting);
+assert.equal(serviceMeeting.micMonitorTimer, null);
+await new Promise((resolve) => setImmediate(resolve));
+
 // A structured (hand-edited) pending agenda must survive start() unchanged:
 // re-parsing the rendered text would collapse the two participants into one.
 const renderedMulti = formatAgendaEditorText(multiSession.entries);
@@ -447,6 +533,13 @@ service.waitForCorrections = async () => {};
 service.refineConversation = async () => {};
 service.runSummary = async () => {};
 const tailSegment = { samples: new Float32Array(16000), startMs: 0, endMs: 1000 };
+const fullQueue = { stopping: true, asrPending: 40, asrQueue: Promise.resolve() };
+let finalCalls = 0;
+const queueProbe = { transcribeSegment: async () => { finalCalls += 1; }, emit() {} };
+MeetingService.prototype.enqueueSegment.call(queueProbe, fullQueue, tailSegment);
+MeetingService.prototype.enqueueSegment.call(queueProbe, fullQueue, tailSegment, 'loopback', { final: true });
+await fullQueue.asrQueue;
+assert.equal(finalCalls, 1);
 service.active.vad = { flush: () => [tailSegment] };
 service.active.micVad = { flush: () => [tailSegment] };
 await service.stop();
@@ -474,4 +567,4 @@ const idD = idClusterer.create(vector(4.1));
 assert.ok(![idA.id, idB.id, idC.id].includes(idD.id), `reused id ${idD.id}`);
 assert.equal(idClusterer.list().filter((speaker) => speaker.id === idD.id).length, 1);
 
-console.log('selftest: agenda parsing, OCR spacing, OOXML extraction, user-only script prompts, speaker clustering, audio/VAD, echo gating, editable records, structured-agenda start all passed');
+console.log('selftest: agenda, scripts, speakers, audio/VAD, echo gating, editable records, structured start, capture cleanup, sentence splitting, calibration context and microphone detection all passed');
