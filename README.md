@@ -74,7 +74,7 @@ already configured in DSH.
   stamps several names onto one voice.
 - Optional microphone capture labelled **自己** (yourself), separate from the
   meeting speakers, with a **microphone switch right before 开始听会**. Manual
-  capture starts off; automatic detection starts on by default. Echo from the speakers is suppressed: the loopback stream is the
+  capture starts off; select On, Off or Follow meeting explicitly. Echo from the speakers is suppressed: the loopback stream is the
   reference, and a microphone utterance that is only a delayed copy of it is
   dropped before recognition (see *Echo suppression*).
 - Per-line translation is **off by default**; English, Simplified Chinese,
@@ -139,8 +139,8 @@ PDF, Word, **PPT**, Excel, ODF, screenshots); the pages are rendered to images a
 structured agenda (and into the meeting topic, domain and the user's role), then
 confirmation in an editable table — start/end time, speaker, organization and
 topic can all be changed, rows added or removed. The microphone switch sits right
-before **开始听会**. By default it turns on automatically when another application
-starts an active microphone session while listening.
+before **开始听会**, with On / Follow meeting / Off choices. New settings default
+to Off; Follow does not record when the meeting mute state is unknown.
 
 As soon as that is confirmed, a host — or whoever owns the first agenda slot —
 gets their first cue card (opening / thanks) immediately, without starting the
@@ -221,21 +221,16 @@ position. Every character is retained, but raw text and translations can be cut
 inside a word. Calibration includes the meeting topic, structured agenda and
 speaker name; unchanged refined blocks are not submitted repeatedly.
 
-Automatic microphone detection is enabled by default and polls Windows WASAPI
-capture sessions every three seconds **only while listening**. It excludes the
-plugin helper and host, and enables capture when another process has an active
-session. It uses that session's device unless you selected a microphone. The
-initial manual-capture switch is off. You can disable automatic detection in
-setup/settings. Manually switching capture off suppresses automatic activation
-for the rest of that meeting; manually switching it on resumes normal operation.
-Automatic activation does not stop capture when the other application stops.
-
-An active capture session means an application opened the microphone; it does
-not reliably indicate whether its meeting mute button is on. Exclusive-mode,
-protected or inaccessible sessions may not be detectable. Detection failure
-leaves system-audio recording available and reports a warning; use the manual
-switch in that case. Stopping a meeting drains both pending speech tails, and a
-capture failure stops both the system-audio and microphone helpers.
+Microphone control has three modes: **On**, **Follow meeting**, and **Off**.
+On records directly; Off stops recording and monitoring. Follow meeting requires
+a confirmed application-level microphone signal, and follows both on and off.
+An open Windows capture session or an unmuted system audio session is not proof
+that Tencent Meeting's own microphone is on. In the tested Tencent version,
+neither the main nor floating button exposes a readable accessibility state.
+Reliable automatic Tencent following is therefore currently unavailable: Follow
+shows an unknown status and does not record. Use On/Off manually. No screen-image
+heuristic is used to guess permission to record. New settings default to Off;
+legacy automatic settings migrate to Follow with the same unknown-state behavior.
 
 ## LLM quality and token use
 

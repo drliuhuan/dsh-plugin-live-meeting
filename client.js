@@ -719,7 +719,8 @@
       speakers: source.speakers !== false,
       speakerThreshold: typeof source.speakerThreshold === 'number' ? source.speakerThreshold : 0.66,
       micEnabled: source.micEnabled === true,
-      autoMic: source.autoMic !== false,
+      autoMic: source.autoMic === true,
+      micMode: source.micMode || (source.autoMic ? 'follow' : source.micEnabled ? 'on' : 'off'),
       micDeviceId: typeof source.micDeviceId === 'string' ? source.micDeviceId : '',
       deviceId: typeof source.deviceId === 'string' ? source.deviceId : '',
       sensitivity: typeof source.sensitivity === 'number' ? source.sensitivity : 0.5
@@ -742,7 +743,8 @@
       speakers: active.speakersEnabled !== false,
       speakerThreshold: typeof active.speakerThreshold === 'number' ? active.speakerThreshold : 0.66,
       micEnabled: active.micEnabled !== false,
-      autoMic: active.autoMic !== false,
+      autoMic: active.autoMic === true,
+      micMode: active.micMode || (active.autoMic ? 'follow' : active.micEnabled ? 'on' : 'off'),
       micDeviceId: active.micDeviceId || '',
       deviceId: active.deviceId || '',
       sensitivity: typeof active.sensitivity === 'number' ? active.sensitivity : 0.5
@@ -1738,31 +1740,20 @@
           // Before the meeting starts the switch only edits the local form and
           // travels with `start`.  During a live meeting it must stop/start the
           // Host's microphone capture immediately.
-          function toggleMic() {
-            if (micBusy || busy === 'start' || busy === 'stop') return;
-            if (active && active.status === 'stopping') return;
-            var next = form.micEnabled === false;
-            if (isLive) {
-              setMicBusy(true);
-              api(API.mic, { enabled: next }).then(function (payload) {
-                if (payload.state) setSnapshot(payload.state);
-                var applied = payload.micEnabled === undefined ? next : payload.micEnabled !== false;
-                setForm(function (current) {
-                  var updated = Object.assign({}, current);
-                  updated.micEnabled = applied;
-                  return updated;
-                });
-                setMicBusy(false);
-                notify(applied ? '已开启麦克风采集' : '已关闭麦克风采集：不再把我说的话记成自己');
-              }).catch(function (error) {
-                setMicBusy(false);
-                notify('切换麦克风失败：' + error.message);
-              });
-              return;
-            }
-            update('micEnabled', next);
-            if (!micDevices.length) refreshDevices();
-            notify(next ? '麦克风已开启，开始听会时采集我的声音' : '麦克风已关闭，开始听会后不会采集我的声音');
+          function changeMicMode(mode) {
+            setForm(function (current) { return Object.assign({}, current, { micMode: mode, micEnabled: mode === 'on', autoMic: mode === 'follow' }); });
+            if (!isLive) return;
+            setMicBusy(true);
+            api(API.mic, { mode: mode }).then(function (payload) {
+              if (payload.state) setSnapshot(payload.state);
+            }).catch(function (error) { notify('切换麦克风失败：' + error.message); }).then(function () { setMicBusy(false); });
+          }
+          function microphoneSelect(disabled) {
+            return h('select', { className: 'dshm-select', value: form.micMode || 'off', disabled: disabled,
+              'aria-label': '麦克风模式', onChange: function (event) { changeMicMode(event.target.value); } },
+              h('option', { value: 'on' }, '麦克风：开'),
+              h('option', { value: 'follow' }, '麦克风：跟随会议'),
+              h('option', { value: 'off' }, '麦克风：关'));
           }
 
           function applyLiveSettings() {
@@ -2575,19 +2566,9 @@
                 )
               ),
               h('div', { className: 'dshm-bar' },
-                (!active || isLive) ? h('button', {
-                  type: 'button', className: 'dshm-btn dshm-micBtn', 'data-kind': 'ghost',
-                  'data-on': micOn ? 'true' : 'false',
-                  'aria-pressed': micOn ? 'true' : 'false',
-                  title: micOn
-                    ? '麦克风开：会采集我的麦克风，我的发言标为「自己」；点击关闭'
-                    : '麦克风关：不采集我的麦克风，不再把我说的话记成自己；点击开启',
-                  disabled: micLocked,
-                  onClick: toggleMic
-                },
-                  h('span', { className: 'dshm-micDot', 'aria-hidden': 'true' }, micOn ? '◉' : '○'),
-                  micBusy ? ' 处理中…' : ' 麦克风：' + (micOn ? '开' : '关'))
-                  : null,
+                (!active || isLive) ? microphoneSelect(micLocked) : null,
+                form.micMode === 'follow' ? h('span', { className: 'dshm-muted' },
+                  micOn ? '跟随收音中' : ((active && active.micActivity && active.micActivity.message) || '等待可靠的会议麦克风状态；当前不收音')) : null,
                 isLive
                   ? h('button', {
                     type: 'button', className: 'dshm-btn', 'data-kind': 'danger', disabled: busy === 'stop',
@@ -2756,16 +2737,7 @@
                     onChange: function (event) { update('role', event.target.value); }
                   }, ROLES.map(function (item) { return h('option', { key: item.id, value: item.id }, item.label); })))),
                 renderAgendaTable(),
-                h('label', { className: 'dshm-check', style: { marginTop: '8px' } },
-                  h('input', {
-                    type: 'checkbox', checked: form.micEnabled !== false,
-                    onChange: function (event) { update('micEnabled', event.target.checked); if (!micDevices.length) refreshDevices(); }
-                  }),
-                  '立即采集我的麦克风（我的发言标为「自己」）'),
-                h('label', { className: 'dshm-check', style: { marginTop: '8px' } },
-                  h('input', { type: 'checkbox', checked: form.autoMic !== false,
-                    onChange: function (event) { update('autoMic', event.target.checked); } }),
-                  '听会时，检测到其他应用使用麦克风后自动开启收音'),
+                microphoneSelect(false),
                 h('div', { className: 'dshm-row', style: { marginTop: '8px' } },
                   h('button', {
                     type: 'button', className: 'dshm-btn', 'data-kind': 'primary',
@@ -3001,17 +2973,7 @@
                     h('option', { value: '0.74' }, '低 · 0.74')
                     ))
                   : null,
-                h('label', { className: 'dshm-check', style: { marginTop: '6px' } },
-                  h('input', {
-                    type: 'checkbox', checked: form.micEnabled,
-                    onChange: function (event) { update('micEnabled', event.target.checked); if (!micDevices.length) refreshDevices(); }
-                  }),
-                  '采集我的麦克风（我的发言标为「自己」；建议戴耳机，避免重复收录会议声音）'
-                ),
-                h('label', { className: 'dshm-check', style: { marginTop: '6px' } },
-                  h('input', { type: 'checkbox', checked: form.autoMic !== false,
-                    onChange: function (event) { update('autoMic', event.target.checked); } }),
-                  '其他应用使用麦克风时自动开启（手动关闭后，本场会议暂停自动开启）'),
+                microphoneSelect(micBusy),
                 (form.micEnabled || form.autoMic)
                   ? h('div', { className: 'dshm-field', style: { marginTop: '8px' } },
                     h('span', null, '麦克风设备'),
