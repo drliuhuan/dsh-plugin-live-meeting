@@ -649,6 +649,52 @@ service.failMeeting(service.active, new Error('capture disconnected'));
 assert.equal(stoppedMic, true);
 assert.equal(service.active.micHandle, null);
 assert.equal(service.active.micEnabled, false);
+// A runtime socket failure retries the same meeting, deduplicates duplicate
+// close/error notifications and preserves the meeting's original start time.
+service.active.status = 'listening';
+service.active.stopping = false;
+service.active.startedAt = Date.now() - 60000;
+const originalStart = service.active.startedAt;
+service.captureRetryDelayMs = 0;
+let reconnectAttempts = 0;
+service.startCapture = async (meeting) => {
+  reconnectAttempts += 1;
+  if (reconnectAttempts === 1) throw Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
+  meeting.status = 'capturing';
+};
+service.captureDisconnected(service.active, new Error('read ECONNRESET'));
+service.captureDisconnected(service.active, new Error('socket closed'));
+await service.active.captureRecovery;
+assert.equal(reconnectAttempts, 2);
+assert.equal(service.active.status, 'listening');
+assert.equal(service.active.startedAt, originalStart);
+reconnectAttempts = 0;
+service.startCapture = async (meeting) => {
+  reconnectAttempts += 1;
+  if (reconnectAttempts === 1) service.captureDisconnected(meeting, new Error('reset immediately after reconnect'));
+};
+service.captureDisconnected(service.active, new Error('reset'));
+await service.active.captureRecovery;
+assert.equal(reconnectAttempts, 2, 'disconnect during an in-flight reconnect must not be lost');
+service.startCapture = async () => { throw new Error('unavailable device'); };
+service.captureDisconnected(service.active, new Error('read ECONNRESET'));
+await service.active.captureRecovery;
+assert.equal(service.active.status, 'error');
+assert.match(service.active.error, /CAPTURE_RECONNECT_FAILED/);
+const offsetQueue = { stopping: false, asrPending: 0, asrQueue: Promise.resolve(), captureOffsetMs: 42000 };
+let resumedStart;
+MeetingService.prototype.enqueueSegment.call({ emit() {}, async transcribeSegment(_meeting, segment) { resumedStart = segment.startMs; } }, offsetQueue, tailSegment);
+await offsetQueue.asrQueue;
+assert.equal(resumedStart, 42000);
+service.active.status = 'listening';
+service.active.stopping = false;
+service.captureRetryDelayMs = 10;
+let startsAfterStop = 0;
+service.startCapture = async () => { startsAfterStop += 1; };
+const cancelledRecovery = service.recoverCapture(service.active, new Error('reset'));
+service.active.stopping = true;
+await cancelledRecovery;
+assert.equal(startsAfterStop, 0);
 service.dispose();
 // start() fires a few fire-and-forget writes; let them settle before cleanup.
 await new Promise((resolve) => setTimeout(resolve, 80));

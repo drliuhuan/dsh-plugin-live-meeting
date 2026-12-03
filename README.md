@@ -275,6 +275,8 @@ distinguish namesakes. Unknown voices do not reuse manual identities by name.
 Historical voiceprints already merged by older versions cannot be reconstructed
 when their original provenance was not saved.
 
+A runtime capture socket reset/close or helper exit retries system capture up to five times within the same meeting. Existing transcripts and elapsed timestamps are preserved. A warning identifies the gap; uncaptured audio cannot be recovered. Initial startup failures still report immediately.
+
 ## License
 
 MIT
