@@ -258,6 +258,8 @@ terminology, language or model invalidate the relevant notes. Initial full
 coverage can cost more than the old tail-only input, while regeneration reuses
 unchanged notes. Changes during generation invalidate stale results.
 
+Minutes that hit the output limit retry once with a 10,000-token ceiling and a concise complete-document target. A second truncation remains an error.
+
 Q&A includes previous answers and retrieves relevant original speech across the
 meeting plus a recent window (about 14k transcript characters), without duplicate
 translations. Missing retrieved evidence is not treated as proof that a topic
@@ -276,5 +278,3 @@ when their original provenance was not saved.
 ## License
 
 MIT
-
-Minutes that hit the output limit retry once with a 10,000-token ceiling and a concise complete-document target. A second truncation remains an error.
