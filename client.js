@@ -18,6 +18,8 @@
     start: '/dsh-meeting/start',
     stop: '/dsh-meeting/stop',
     ask: '/dsh-meeting/ask',
+    answerDelete: '/dsh-meeting/answer-delete',
+    answerNow: '/dsh-meeting/answer-now',
     settings: '/dsh-meeting/settings',
     profile: '/dsh-meeting/profile',
     script: '/dsh-meeting/script',
@@ -1119,6 +1121,10 @@
           var busy = answer.status === 'searching' || answer.status === 'thinking';
           return h('div', { className: 'dshm-answer' },
             h('p', { className: 'dshm-q' }, answer.question),
+            h('div', { className: 'dshm-row' },
+              answer.status === 'searching' ? h('button', { type: 'button', className: 'dshm-btn', 'data-kind': 'small', onClick: props.onAnswerNow }, '立即回答') : null,
+              h('button', { type: 'button', className: 'dshm-btn', 'data-kind': 'small', title: '删除本条问答，并从后续问答上下文中移除', onClick: props.onDelete }, '删除问答')
+            ),
             h('div', { className: 'dshm-aStatus' },
               busy ? h('span', { className: 'dshm-spinner' }) : null,
               h('span', null,
@@ -1139,7 +1145,7 @@
                 answer.sources.map(function (source, index) {
                   var url = safeUrl(source.url);
                   return url
-                    ? h('a', { key: index, className: 'dshm-source', href: url, target: '_blank', rel: 'noreferrer' }, '↗ ' + (source.provider === 'pubmed' ? 'PubMed · ' : source.provider === 'arxiv' ? 'arXiv 预印本 · ' : '') + source.title)
+                    ? h('a', { key: index, className: 'dshm-source', href: url, target: '_blank', rel: 'noreferrer' }, '↗ ' + (source.provider === 'msd' ? 'MSD 诊疗手册 · ' : source.provider === 'pubmed' ? 'PubMed · ' : source.provider === 'arxiv' ? 'arXiv 预印本 · ' : '') + source.title)
                     : null;
                 }),
                 answer.sources.some(function (source) { return source.provider === 'pubmed'; })
@@ -1327,7 +1333,7 @@
           var [devices, setDevices] = React.useState([]);
           var [micDevices, setMicDevices] = React.useState([]);
           var [showSettings, setShowSettings] = React.useState(false);
-          var [profile, setProfile] = React.useState({ userName: '', userOrg: '' });
+          var [profile, setProfile] = React.useState({ userName: '', userOrg: '', expertise: '' });
           var [scriptPrompt, setScriptPrompt] = React.useState('');
           var [following, setFollowing] = React.useState(true);
           var [dragOver, setDragOver] = React.useState(false);
@@ -1622,8 +1628,8 @@
           React.useEffect(function () {
             if (!snapshot) return;
             var source = snapshot.profile && typeof snapshot.profile === 'object' ? snapshot.profile : {};
-            var next = { userName: source.userName || '', userOrg: source.userOrg || '' };
-            var key = next.userName + '\u0000' + next.userOrg + '\u0000' + next.role;
+            var next = { userName: source.userName || '', userOrg: source.userOrg || '', expertise: source.expertise || '' };
+            var key = next.userName + '\u0000' + next.userOrg + '\u0000' + next.expertise;
             if (profileAppliedRef.current === key) return;
             profileAppliedRef.current = key;
             setProfile(next);
@@ -1925,21 +1931,32 @@
             }).then(function () { setBusy(''); });
           }
 
+          function deleteAnswer(id) {
+            api(API.answerDelete, { id: id }).then(function (payload) {
+              if (payload.state) setSnapshot(payload.state);
+            }).catch(function (error) { notify('删除问答失败：' + error.message); });
+          }
+
+          function answerNow(id) {
+            api(API.answerNow, { id: id }).catch(function (error) { notify('跳过检索失败：' + error.message); });
+          }
+
           function saveProfile() {
             api(API.profile, {
               userName: profile.userName,
               userOrg: profile.userOrg,
+              expertise: profile.expertise,
               domain: form.domain,
               customDomain: form.customDomain
             }).then(function (payload) {
               if (payload.state) setSnapshot(payload.state);
               var script = payload.state && payload.state.script;
               if (script && script.status === 'writing') {
-                notify('我的姓名已保存，正在生成我的讲词与串词');
+                notify('个人信息已保存，正在生成我的讲词与串词');
               } else if (!profile.userName.trim()) {
                 notify('已清空我的姓名');
               } else {
-                notify('我的姓名已保存；日程里出现你的名字时才会生成讲词');
+                notify('个人信息已保存，后续生成将使用你的专业背景');
               }
             }).catch(function (error) {
               notify('保存我的信息失败：' + error.message);
@@ -2671,7 +2688,7 @@
           function renderWizard() {
             var cues = snapshot && Array.isArray(snapshot.cues) ? snapshot.cues : [];
             var cueKindLabel = {
-              opening: '开场致辞', transition: '环节交接', closing: '结束致辞', thanks: '上场感谢', manual: '即时串词'
+              opening: '开场致辞', transition: '环节交接', closing: '结束致辞', discussion: '讨论发言', thanks: '上场感谢', manual: '即时串词'
             };
             return h('div', { className: 'dshm-section' },
               h('div', { className: 'dshm-card' },
@@ -2685,6 +2702,11 @@
                     className: 'dshm-input', value: profile.userOrg, placeholder: '例如：市医院',
                     onChange: function (event) { setProfile(Object.assign({}, profile, { userOrg: event.target.value })); }
                   }))),
+                field('个人专业与擅长方向', h('textarea', {
+                  className: 'dshm-textarea', value: profile.expertise || '',
+                  placeholder: '例如：擅长 PELD 椎间孔镜手术；可填写专业方向、关注的问题及表达偏好，不限长度。',
+                  onChange: function (event) { setProfile(Object.assign({}, profile, { expertise: event.target.value })); }
+                })),
                 h('div', { className: 'dshm-row', style: { marginTop: '8px' } },
                   h('button', { type: 'button', className: 'dshm-btn', 'data-kind': 'primary', onClick: saveProfile }, '保存我的信息'))),
               h('div', {
@@ -2894,6 +2916,11 @@
                     onChange: function (event) { setProfile(Object.assign({}, profile, { userOrg: event.target.value })); }
                   }))
                 ),
+                field('个人专业与擅长方向', h('textarea', {
+                  className: 'dshm-textarea', value: profile.expertise || '',
+                  placeholder: '例如：擅长 PELD 椎间孔镜手术；可填写专业方向、关注的问题及表达偏好，不限长度。',
+                  onChange: function (event) { setProfile(Object.assign({}, profile, { expertise: event.target.value })); }
+                })),
                 h('div', { className: 'dshm-row', style: { marginTop: '8px' } },
                   h('button', { type: 'button', className: 'dshm-btn', 'data-kind': 'primary', onClick: saveProfile }, '保存我的信息'),
                   (function () {
@@ -2901,7 +2928,7 @@
                     return [
                       h('span', { key: 'saved', className: 'dshm-pill', 'data-tone': saved ? 'good' : 'bad' },
                         saved ? '已保存：' + saved : '未设置姓名'),
-                      profile.userName.trim() !== saved
+                      (profile.userName.trim() !== saved || profile.userOrg !== ((snapshot.profile || {}).userOrg || '') || profile.expertise !== ((snapshot.profile || {}).expertise || ''))
                         ? h('span', { key: 'dirty', className: 'dshm-muted' }, '（有未保存的修改）')
                         : null
                     ];
@@ -3248,7 +3275,7 @@
               (function () {
                 var cues = active && Array.isArray(active.cues) ? active.cues : [];
                 var cueKindLabel = {
-                  opening: '开场致辞', transition: '环节交接', closing: '结束致辞', thanks: '上场感谢', manual: '即时串词'
+                  opening: '开场致辞', transition: '环节交接', closing: '结束致辞', discussion: '讨论发言', thanks: '上场感谢', manual: '即时串词'
                 };
                 var ownWithIndex = agendaEntries
                   .map(function (entry, index) { return { entry: entry, index: index }; })
@@ -3381,7 +3408,7 @@
                     }))
                   )
                   : answers.map(function (answer) {
-                    return h(AnswerBubble, { key: answer.id, answer: answer });
+                    return h(AnswerBubble, { key: answer.id, answer: answer, onDelete: function () { deleteAnswer(answer.id); }, onAnswerNow: function () { answerNow(answer.id); } });
                   })
               ),
               h('div', { className: 'dshm-askBar' },

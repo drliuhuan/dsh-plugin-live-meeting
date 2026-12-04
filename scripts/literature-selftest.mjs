@@ -58,6 +58,10 @@ assert.equal((await ai.search('图神经网络', { domain: 'tech' })).provider, 
 assert.equal((await ai.search('比较两个市场', { domain: 'finance' })).provider, 'web');
 assert.equal(webRequests.length, 1);
 assert.equal(databaseRequests[0].query, 'wound healing clinical trial');
+ai.msd.search = async () => ({ sources: [{ title: 'MSD clinical reference', url: 'https://www.msdmanuals.com/professional/a/b/c', provider: 'msd', snippet: 'Clinical reference excerpt.' }] });
+const combined = await ai.search('医学参考资料综合', { domain: 'medical' });
+assert.deepEqual(combined.sources.map((source) => source.provider), ['pubmed', 'msd']);
+ai.msd.search = async () => ({ sources: [] });
 ai.literature.search = async () => [];
 const fallback = await ai.search('新的医学问题', { domain: 'medical' });
 assert.match(fallback.error, /pubmed.*回退/);

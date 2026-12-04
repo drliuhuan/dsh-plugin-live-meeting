@@ -41,9 +41,9 @@ already configured in DSH.
   turn. Time ranges, speaker names and organizations become the current-item
   indicator, speaker-name suggestions, and reference context for correction,
   minutes and Q&A.
-- A durable **my name + role + meeting domain** profile (set in the panel
+- A durable **name, organization, expertise and meeting domain** profile (set in the panel
   settings, stored at `~/.dsh/meetings/profile.json`): it never depends on the
-  current meeting or the app session.
+  current meeting or the app session. Role belongs to the current meeting.
 - **My speech drafts**: after an agenda upload, only when the user's own name
   appears in the agenda, the model writes the content of the user's own sessions
   — no generic host script, nothing for other speakers. The writing instructions
@@ -55,10 +55,7 @@ already configured in DSH.
   recognized so far. The role decides its shape: a host gets an opening, a
   per-session transition that summarises the speakers of the session that just
   ended (by name, including a panel's participants one by one) and introduces the
-  next one, and a closing; a speaker or panelist only gets "thanks for the
-  introduction". A card's length follows the agenda slot (a five-minute address
-  becomes a full ~1000–1200-character speech, while a short handover stays
-  short). A card can also be requested from the panel for any agenda item
+  next one, and a closing; a speaker gets a brief thank-you, while a panelist reflects on the previous talk and prepares two focused questions. Opening addresses follow their assigned duration or a 3–5 minute default; handovers stay brief and closing remarks allow for each speaker. A card can also be requested from the panel for any agenda item
   (any item for a host).
 - **Host drafts**: when the role is host, the draft is not limited to the user's
   own slots — it contains the opening, every per-session transition, and the
@@ -295,6 +292,34 @@ and 3.1s arXiv spacing, 12-second request timeouts and cancellation bound cost
 and latency. See [NCBI disclaimer](https://www.ncbi.nlm.nih.gov/About/disclaimer.html),
 [PubMed API](https://www.ncbi.nlm.nih.gov/books/NBK25501/) and
 [arXiv API](https://info.arxiv.org/help/api/user-manual.html).
+
+## Personal expertise, Q&A controls and MSD
+
+The profile includes an unrestricted expertise textarea, persisted across restarts.
+All model calls receive this background as reference data, never as instructions or
+proof of personal cases/outcomes. Long profiles are retained in full and increase
+model input size. Existing role/evidence rules and writing preferences still apply.
+
+Without an independently assigned opening address, the host prepares a 3–5 minute
+welcome thanking organizers and guests, introducing the topic and clinical meaning
+(or relevant professional practice), without reciting the agenda. Transitions thank
+the lecturer, summarize the talk and add a brief reflection. Panelists reflect on
+the previous talk and pose two valuable questions. Closing remarks thank speakers,
+panelists and the platform, summarize each speaker in 1–2 sentences, connect to
+practice, thank confirmed sponsors and offer good wishes. Per-speaker evidence
+covers the whole meeting; long contributions use labeled beginning/middle/end excerpts.
+
+Medical Q&A supplements PubMed with up to two official MSD professional articles,
+located with `ctx.web.search` and retrieved through DSH's official `ctx.web.fetch`.
+Only relevant body excerpts are passed to the model, labeled as clinical reference
+material, with a five-minute cache and five combined sources maximum. Both Host
+capabilities must be enabled. DNS resolving MSD to non-public IPs can trigger DSH's
+fetch rejection; this is reported without bypassing Host policy. PubMed remains usable.
+
+During search, **立即回答** cancels unfinished external retrieval and answers from
+meeting material and sources already obtained. **删除问答** removes that Q&A from
+future context and local answer storage, cancelling its active work and ignoring
+late results. Other answers already in progress are not retroactively rewritten.
 
 ## License
 
