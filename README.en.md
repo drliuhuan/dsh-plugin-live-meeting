@@ -321,6 +321,15 @@ meeting material and sources already obtained. **删除问答** removes that Q&A
 future context and local answer storage, cancelling its active work and ignoring
 late results. Other answers already in progress are not retroactively rewritten.
 
+## v0.5.0 (2026-12-04)
+
+Domain-aware PubMed/arXiv retrieval and DSH-fetched MSD excerpts; immediate-answer
+and Q&A deletion controls; unrestricted personal expertise in model requests;
+updated host/panelist prompts and whole-meeting closing evidence; fresh meeting
+topics; capture reconnection after socket resets; temporarily disabled microphone
+follow mode; Chinese README by default. MSD fetch can be blocked when DNS resolves
+the site to non-public IPs. Audio missed during capture reconnection is unrecoverable.
+
 ## License
 
 MIT

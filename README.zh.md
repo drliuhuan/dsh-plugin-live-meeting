@@ -75,7 +75,7 @@ dsh plugin --profile desktop add D:\path\to\dsh-plugin-live-meeting
 dsh plugin --profile desktop add dsh-plugin-live-meeting
 
 # 或通过 plugin_manager 工具
-plugin_manager action=install_bundle target=dsh-plugin-live-meeting@0.4.1
+plugin_manager action=install_bundle target=dsh-plugin-live-meeting@0.5.0
 ```
 
 安装后按提示启用「语音输入」组合包。
@@ -363,6 +363,16 @@ PubMed 和已有会议资料仍可用于回答。
 检索期间可点「立即回答」，取消尚未完成的外部检索，使用会议材料和已取得来源生成答案。
 每条问答可「删除问答」，同时从后续问答上下文和本机问答记录中移除；生成中的问答会取消，
 迟到的搜索或模型输出不能重新写回。已经开始生成的其他回答不会被追溯修改。
+
+## v0.5.0（2026-12-04）
+
+- 医学问答优先 PubMed，并补充通过 DSH 官方 fetch 抽取的 MSD 专业版正文；科技问答优先 arXiv。
+- 检索期间支持「立即回答」；问答支持删除，并从后续上下文和本机问答记录中移除。
+- 个人信息增加不限长度的专业背景，所有模型生成均带入；补充开场、课后衔接、讨论和全场总结要求。
+- 新会议主题默认清空；音频采集连接重置时自动重连，保留已有转写和会议时间轴。
+- 麦克风跟随模式暂时关闭，使用手动开关；默认 README 改用中文。
+
+已知限制：本机 DNS 将 MSD 解析为非公网 IP 时，DSH fetch 会拒绝抓取；界面提示后仍可使用 PubMed 和会议材料。重连期间未采集到的音频无法补回。
 
 ## License
 
