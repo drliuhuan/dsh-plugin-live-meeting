@@ -272,6 +272,30 @@ when their original provenance was not saved.
 
 A runtime capture socket reset/close or helper exit retries system capture up to five times within the same meeting. Existing transcripts and elapsed timestamps are preserved. A warning identifies the gap; uncaptured audio cannot be recovered. Initial startup failures still report immediately.
 
+## Fresh meeting topics and scholarly search
+
+New meetings start with empty topic/title; clearing a topic stays empty. Explicitly
+applying the current agenda may populate its topic. Online Q&A prioritizes PubMed
+for medicine, arXiv for technology and DSH-managed search (including its built-in
+DeepSeek provider when configured) for other fields. General/custom/research domains can
+route using medical or computing keywords in the question.
+
+A short English query is planned using the question, topic, and at most 1200
+characters of context for ambiguous references. Databases receive query terms,
+not meeting transcripts. Unclear targets prompt clarification. Results use
+relevance by default and publication order for explicit recent/latest requests.
+No arbitrary publication-year cutoff is imposed. Empty/unavailable databases
+fall back to DSH search with an explicit notice. Offline questions do not search.
+
+Up to five deduplicated sources retain PMID/arXiv links and publication metadata.
+Ordinary PubMed queries exclude flagged retractions; arXiv is identified as
+preprint evidence. Citation-only records, abstracts and full text are distinct;
+indexing is not a quality endorsement. Five-minute in-memory caches, 350ms PubMed
+and 3.1s arXiv spacing, 12-second request timeouts and cancellation bound cost
+and latency. See [NCBI disclaimer](https://www.ncbi.nlm.nih.gov/About/disclaimer.html),
+[PubMed API](https://www.ncbi.nlm.nih.gov/books/NBK25501/) and
+[arXiv API](https://info.arxiv.org/help/api/user-manual.html).
+
 ## License
 
 MIT

@@ -1139,9 +1139,11 @@
                 answer.sources.map(function (source, index) {
                   var url = safeUrl(source.url);
                   return url
-                    ? h('a', { key: index, className: 'dshm-source', href: url, target: '_blank', rel: 'noreferrer' }, '↗ ' + source.title)
+                    ? h('a', { key: index, className: 'dshm-source', href: url, target: '_blank', rel: 'noreferrer' }, '↗ ' + (source.provider === 'pubmed' ? 'PubMed · ' : source.provider === 'arxiv' ? 'arXiv 预印本 · ' : '') + source.title)
                     : null;
-                }))
+                }),
+                answer.sources.some(function (source) { return source.provider === 'pubmed'; })
+                  ? h('a', { className: 'dshm-muted', href: 'https://www.ncbi.nlm.nih.gov/About/disclaimer.html', target: '_blank', rel: 'noreferrer' }, 'PubMed / NCBI 数据说明') : null)
               : null
           );
         }
@@ -1910,7 +1912,7 @@
             }
             setBusy('new');
             api(API.newMeeting, {}).then(function (payload) {
-              if (payload.state) setSnapshot(payload.state);
+              if (payload.state) { setSnapshot(payload.state); setForm(defaultForm(payload.state.settings)); }
               setRowsDirty(false);
               setSpeakerMenuTurn('');
               // A new meeting always starts with the setup flow.

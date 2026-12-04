@@ -379,6 +379,11 @@ const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'lm-selftest-'));
 const quietLogger = { warn() {}, info() {}, error() {} };
 const fakeCtx = { logger: quietLogger, get() { return undefined; } };
 const service = new MeetingService(fakeCtx, { dataRoot: tmpRoot, logger: quietLogger });
+assert.equal(normalizeSettings({ topic: '' }, { topic: '上次主题' }).topic, '');
+service.lastSettings = { ...service.lastSettings, topic: '上次主题', title: '上次标题' };
+await service.newMeeting();
+assert.equal(service.snapshot().settings.topic, '');
+assert.equal(service.snapshot().settings.title, '');
 const meetingDir = path.join(tmpRoot, '20260101-000000-aaaa');
 await fsp.mkdir(meetingDir, { recursive: true });
 const serviceAgenda = parseAgenda('14:00-14:30 张医生（市医院） 病例\n14:30-15:00 讨论', 's.txt');
@@ -584,7 +589,10 @@ assert.equal(serviceMeeting.micHandle, null);
 // A structured (hand-edited) pending agenda must survive start() unchanged:
 // re-parsing the rendered text would collapse the two participants into one.
 const renderedMulti = formatAgendaEditorText(multiSession.entries);
-service.active = null;
+service.active.status = 'ended';
+service.lastSettings.topic = '不应继承的会议主题';
+await service.newMeeting();
+assert.equal(service.lastSettings.topic, '');
 service.runCapturePipeline = async () => {};
 service.refineAgendaWithLlm = () => {};
 service.pendingAgenda = {
@@ -596,6 +604,7 @@ service.pendingAgenda = {
   updatedAt: nowMs
 };
 const started = await service.start({ micEnabled: false, agendaText: renderedMulti });
+assert.equal(started.active.topic, '');
 assert.equal(started.active.agenda.entries.length, 1);
 assert.equal(started.active.agenda.entries[0].participants.length, 2);
 assert.equal(started.active.agenda.parsedBy, 'manual');
