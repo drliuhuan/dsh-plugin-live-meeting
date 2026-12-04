@@ -719,8 +719,8 @@
       speakers: source.speakers !== false,
       speakerThreshold: typeof source.speakerThreshold === 'number' ? source.speakerThreshold : 0.66,
       micEnabled: source.micEnabled === true,
-      autoMic: source.autoMic === true,
-      micMode: source.micMode || (source.autoMic ? 'follow' : source.micEnabled ? 'on' : 'off'),
+      autoMic: false,
+      micMode: source.micMode === 'follow' || source.autoMic ? 'off' : source.micMode || (source.micEnabled ? 'on' : 'off'),
       micDeviceId: typeof source.micDeviceId === 'string' ? source.micDeviceId : '',
       deviceId: typeof source.deviceId === 'string' ? source.deviceId : '',
       sensitivity: typeof source.sensitivity === 'number' ? source.sensitivity : 0.5
@@ -743,8 +743,8 @@
       speakers: active.speakersEnabled !== false,
       speakerThreshold: typeof active.speakerThreshold === 'number' ? active.speakerThreshold : 0.66,
       micEnabled: active.micEnabled !== false,
-      autoMic: active.autoMic === true,
-      micMode: active.micMode || (active.autoMic ? 'follow' : active.micEnabled ? 'on' : 'off'),
+      autoMic: false,
+      micMode: active.micMode === 'follow' || active.autoMic ? 'off' : active.micMode || (active.micEnabled ? 'on' : 'off'),
       micDeviceId: active.micDeviceId || '',
       deviceId: active.deviceId || '',
       sensitivity: typeof active.sensitivity === 'number' ? active.sensitivity : 0.5
@@ -1752,7 +1752,6 @@
             return h('select', { className: 'dshm-select', value: form.micMode || 'off', disabled: disabled,
               'aria-label': '麦克风模式', onChange: function (event) { changeMicMode(event.target.value); } },
               h('option', { value: 'on' }, '麦克风：开'),
-              h('option', { value: 'follow' }, '麦克风：跟随会议'),
               h('option', { value: 'off' }, '麦克风：关'));
           }
 

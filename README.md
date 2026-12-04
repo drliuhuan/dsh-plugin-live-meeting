@@ -1,281 +1,328 @@
 # dsh-plugin-live-meeting
 
-A DeepSeek Harness plugin that listens to any meeting playing through the
-default Windows render device, transcribes it locally with SenseVoice, has the
-configured DSH model proofread each turn in the meeting's domain and optionally
-translate it, keeps a rolling summary, and answers questions from the meeting
-with optional web lookup.
+简体中文（默认） · [English](README.en.md)
 
-Audio never leaves the machine. Only recognized text reaches the model you
-already configured in DSH.
+DeepSeek Harness 的**会议助手**：在本机实时听取任何通过默认播放设备发声的会议，用本地 SenseVoice 离线转写，再由 DSH 当前配置的模型按**会议领域与主题**校正措辞、按需翻译，滚动生成会议纪要，并允许你针对会议内容提问——问题会优先参考纪要，需要时通过 DSH 的联网搜索补充资料。
 
-## Features
+> 音频不离开这台电脑。只有转写后的文字会进入你在 DSH 里配置的模型；联网搜索只在提问时按需启用。
 
-- Native WASAPI loopback capture of the default render endpoint — no virtual
-  audio cable, no screen-share picker, no browser media permissions.
-- Offline SenseVoice recognition through DSH's optional Voice Input bundle.
-- Domain-aware LLM correction (medical, technology, gaming, finance, legal,
-  education, manufacturing, marketing, research, custom) using the meeting topic
-  and an optional glossary.
-- **Local model manager** in settings for SenseVoice (about 240 MB) and CAM++
-  speaker embeddings (about 27 MB): status and paths, one-click auto-download,
-  official download links on failure, and a local-path import that verifies
-  SHA-256 and copies the files into the plugin's `models/` directory (the ASR
-  files also go to the DSH speech cache).
-- **New / history meeting** buttons in the panel header: New returns to the setup
-  flow; History opens the saved meetings and loads one into the panel.
-- The header button opens the panel as a tab in DSH's official right sidebar
-  (`ctx.sidebarRightTabs` + `ctx.sidebarRight`), so resizing, splitting,
-  fullscreen and per-Session persistence are handled by DSH. Older DSH builds
-  without those extension services fall back to the built-in floating panel.
-- Meeting agenda upload/paste/drag-and-drop (`txt`, `md`, `csv`, `json`), Office
-  documents (`PDF`, `Word`, `PPT`, `Excel`, ODF), and images (`png`, `jpg`,
-  `webp`, `bmp`): Word/PPT/ODF text is read directly; PDF, legacy Office and
-  images are rendered locally with DSH's LibreOffice kit and read with Windows
-  OCR. Nothing is parsed on upload: clicking Apply sends the text to the
-  configured DSH model, which returns time / speaker / unit / topic columns plus
-  the meeting topic and domain (merged rows and OCR noise included). Click the
-  agenda bar to pin the current item, and click a speaker chip to reassign that
-  turn. Time ranges, speaker names and organizations become the current-item
-  indicator, speaker-name suggestions, and reference context for correction,
-  minutes and Q&A.
-- A durable **my name + role + meeting domain** profile (set in the panel
-  settings, stored at `~/.dsh/meetings/profile.json`): it never depends on the
-  current meeting or the app session.
-- **My speech drafts**: after an agenda upload, only when the user's own name
-  appears in the agenda, the model writes the content of the user's own sessions
-  — no generic host script, nothing for other speakers. The writing instructions
-  are editable and the draft can be regenerated at any time; the Markdown result
-  survives page reloads and is stored with the meeting.
-- **Cue cards (串词), just in time**: transitions are not written up front. While
-  the meeting is being listened to, two minutes before one of the user's moments
-  the plugin writes that one card from the structured agenda *and* what has been
-  recognized so far. The role decides its shape: a host gets an opening, a
-  per-session transition that summarises the speakers of the session that just
-  ended (by name, including a panel's participants one by one) and introduces the
-  next one, and a closing; a speaker or panelist only gets "thanks for the
-  introduction". A card's length follows the agenda slot (a five-minute address
-  becomes a full ~1000–1200-character speech, while a short handover stays
-  short). A card can also be requested from the panel for any agenda item
-  (any item for a host).
-- **Host drafts**: when the role is host, the draft is not limited to the user's
-  own slots — it contains the opening, every per-session transition, and the
-  closing, using live transcript and minutes, the meeting context, and the
-  structured agenda. Regenerating it during the meeting picks up what was said.
-  Speech length follows the agenda: roughly 200–240 Chinese characters per
-  minute, so a five-minute opening address is about 1000–1200 characters instead
-  of a two-sentence greeting.
-- Local CAM++ voice clustering into 发言人 1/2/3 (about 27 MB): consecutive
-  turns by one speaker split at a sentence ending after about 30 seconds; a
-  one-minute pass re-corrects only changed blocks. Labels are suggestions, not identity recognition, and can be renamed
-  with an organization. Renaming a speaker can follow the voiceprint: every
-  record of that voice is relabeled; same-name identities remain independent. A slot
-  with several participants is treated as people taking turns — the agenda never
-  stamps several names onto one voice.
-- Optional microphone capture labelled **自己** (yourself), separate from the
-  meeting speakers, with a **microphone switch right before 开始听会**. Manual
-  capture starts off; select On, Off or Follow meeting explicitly. Echo from the speakers is suppressed: the loopback stream is the
-  reference, and a microphone utterance that is only a delayed copy of it is
-  dropped before recognition (see *Echo suppression*).
-- Per-line translation is **off by default**; English, Simplified Chinese,
-  Japanese, or Korean can be enabled per meeting.
-- A right-hand sidebar: opening the panel shifts the DSH shell left, and the
-  header icon breathes green while listening.
-- Raw ASR text kept behind a disclosure, with retry for failed corrections.
-- **Editable record**: any recognized turn or line can be deleted while listening
-  and after the meeting; speaker chips stay editable on a finished/historical
-  meeting; minutes can be regenerated on demand (also after the meeting ended).
-- **Minutes as a record of the flow**: on demand, the model writes the meeting
-  flow and content in natural paragraphs (what each session and speaker covered,
-  what was discussed and agreed) — no fixed "decisions / action items / risks"
-  sections, no bullet lists. A final version is written when the meeting ends.
-- The agenda box shows the **AI-structured agenda** after a parse (never the raw
-  OCR/extracted text), and every generation path (correction, minutes, Q&A,
-  drafts, cues) uses the structured agenda entries, not the box text.
-- Q&A grounded in the minutes and transcript, with `[mm:ss]` citations and
-  optional `ctx.web` search sources.
-- On-disk history under `~/.dsh/meetings/<id>/`.
+---
 
-## Echo suppression
+## 功能
 
-The plugin records the default render endpoint (loopback) and the microphone at
-the same time. The loopback stream is the reference for the microphone:
+- **系统音频采集**：原生 WASAPI loopback，采集默认播放设备（扬声器/耳机）的声音，不需要虚拟声卡、不需要共享窗口，也不会弹出选择器。
+- **官方右侧栏 Tab**：点击会话右上角「会议助手」会把面板作为 DSH 官方右侧栏的一个选项卡打开，宽度调整、分屏、全屏和按 Session 持久化都由 DSH 管理；不支持该扩展点的旧版 DSH 自动退回内置浮动面板。
+- **本地实时转写**：使用 DSH 官方「语音输入」组合包提供的 SenseVoice 本地识别器；首次使用下载约 240 MB 的 int8 模型，之后离线运行。
+- **模型管理**：设置页集中管理 SenseVoice（约 240 MB）和 CAM++ 声纹（约 27 MB）模型：显示状态与路径，可一键自动下载；下载失败时给出官方下载链接，允许填写本地模型文件/目录，校验后自动复制到插件 `models/` 目录（SenseVoice 同时写入 DSH 语音缓存）。
+- **新建/历史会议**：面板顶部有「新建会议」和「历史会议」按钮；新建会回到准备流程，历史会议菜单可切换查看过去的转写、纪要和问答。
+- **领域感知校正**：每段话结束后，先显示 ASR 原始文本，再由 LLM 修正同音字、错别字、断句、标点和专有名词。校正提示里会带入你选择的领域（医学、科技、游戏、金融、法律、教育、制造、市场、科研或自定义）和会议主题，让模型选择合适措辞。
+- **会议日程参考**：上传、拖拽或直接粘贴 `txt / md / csv / json`，也支持 `PDF / Word / PPT / Excel / ODF` 和 `png / jpg / webp / bmp` 图片。Word/PPT/ODF 直接提取文字；PDF、旧版 Office 和图片由本机 LibreOffice + Windows OCR 处理，文件不离开电脑。上传后不会立即解析：点「应用日程」时才交给当前 DSH 模型识别（乱排版、合并行、OCR 噪声也能拆成时间/姓名/单位/主题四列），并自动识别会议主题与会议领域。面板显示「当前日程」，点一下可在日程列表里手动指定当前环节（会议提前/延后时用）；校正、纪要和问答会带入日程参考；仅进行中的会议传入当前环节，历史会议不套用当天时间。
+- **我的姓名（永久保存）**：在设置里填写「我的姓名 / 我的单位」，保存在本机 `~/.dsh/meetings/profile.json`，重启 DSH、换一场会议都不会丢。它用来判断日程里哪些环节属于你。
+- **我的讲词**：上传日程后，**日程里出现你的名字**（主持人也仍然需要填写「我的姓名」，因为主持词以「我」的口吻写）时，插件会为你生成讲词；只写你负责的部分，不替别人拟稿。输出是可直接照读的自然段落，不套「要点 / 决策与结论」之类的公文模板。**讲词长度按日程里属于你的时段时长写足**（中文口语约 200–240 字/分钟，例如 5 分钟的致辞写约 1000–1200 字），不会用两句话带过一个几分钟的环节；日程没写时长的环节按 300–500 字写。「生成提示词」里的写作要求可以自己修改。
+- **我的角色（永久保存）**：在设置里选「主持人 / 讲者 / 讨论嘉宾 / 参会者」，保存在本机 profile 里。角色决定你要说什么：主持人要开场、每次环节衔接、结束；讲者和讨论嘉宾只需要感谢主持人的介绍。主持人模式下，讲词与串词会带上**实时转写、会议纪要和结构化日程**：完整生成开场白 + 每个环节之间的衔接（总结上一环节各发言人真实观点、介绍下一环节讲者与讨论嘉宾、多人讨论时按嘉宾逐个衔接）+ 结束语；会议中重新生成会采用已经讲过的内容。
+- **按点的串词卡片**：串词不会一次性全部生成。听会过程中，插件会在你需要发言的环节**开始前 2 分钟**，结合结构化日程和**已经识别到的内容**生成这一刻要说的话：主持人版总结上一环节真实讲过的内容（多人讨论按嘉宾分别衔接），再介绍下一环节的主题、讲者和嘉宾；讲者/嘉宾版就是感谢介绍。**卡片长度也按该环节在日程里的时长决定**：5 分钟的致辞/总结会写成完整发言（约 1000–1200 字），环节之间的短交接则保持简洁。卡片出现在「讲词串词」页，也可以点日程环节**立即生成**（主持人可对任意环节生成）。
+- **按音色区分发言人**：本地 CAM++ 声纹嵌入（约 27 MB）把每段话聚类为「发言人 1/2/3」，不依赖云端；同一发言人连续说话会保持同一个标签并按一个发言块展示。日程当前时段只有**一位**讲者时才会把「姓名（单位）」作为新发言人的建议名称（标记「日程推测」）；同一时段有多位参与人时视为轮流发言，不会把多个名字同时匹配到一个声纹上。你可以随时改成真实姓名和单位；改名时勾选「同步修改这个声纹的所有记录」，同一声音的所有发言块都会跟着改，但不会合并同名声纹；两个声纹即使误设为同一个姓名，后续改名也互不影响。
+- **连续发言分段**：同一声纹约 30 秒后按校准后的首个句末分段，无可靠句末时以 60 秒兜底。每分钟仅对有变化的发言段做二次校准，统一术语和人名；默认不翻译。
+- **逐行翻译（可选）**：默认「不翻译」；需要时可选 English、简体中文、日本語、한국어。校正和翻译在同一次模型调用里完成。
+- **麦克风 /「自己」**：「开始听会」按钮左边有**麦克风开关**（手动开／关，默认关，会议跟随暂时停用），关掉就完全不采集你的麦克风；会议中也可以随时开关。你的发言固定标为「自己」，与会议里的发言人区分。外放时麦克风会录到会议声音，插件会用系统声音做参考做**回声抑制**（见下文），建议仍然优先戴耳机。
+- **右侧侧边栏**：打开会议助手时，DSH 主界面向左让出空间，面板成为右侧侧边栏，不再遮挡对话；会话标题栏的「会议助手」图标在听会时变成绿色呼吸闪烁。
+- **保留原始识别**：每行可展开「识别原文」，校正失败时回退显示原文并支持一键重试。
+- **可删除、可回改**：实时转写中的整段发言或单行识别记录都可以删除（实时与会后均可）；会议结束后仍可点击发言人修改人员信息（改声纹会同步所有相关记录）；纪要可以随时重新生成，已结束/历史会议也可以。
+- **会议纪要是流程记录**：点「生成纪要」时才按当前转写与结构化日程写一版：先用一两句交代会议基本信息，再按环节/时间顺序用自然段记录每个环节谁讲了什么、讨论了什么、形成了什么共识；**不再输出「决策与结论 / 待办事项 / 风险与未决问题」这类模板小节，也不写分条「要点」**。会议结束时生成最终版。
+- **日程框只显示 AI 结果**：日程框原本为空时，上传文件或粘贴文字后，AI 解析成功会把结构化日程（时间/姓名/单位/主题）写回框内，**绝不显示 OCR 或提取原文**；解析失败才保留原文并提示重试。校正、纪要、问答、讲词、串词等所有生成只用结构化日程，不用日程框原文。
+- **会议内提问**：回答优先引用会议纪要与转写（带 `[mm:ss]` 时间点），需要时调用 DSH 的 `ctx.web` 联网搜索并列出外部来源。
+- **历史会议**：会议转写、纪要和问答保存在 `~/.dsh/meetings/<会议编号>/`，可在面板里回看。
+- **主题化界面**：跟随 DSH 明暗主题；入口在会话标题栏右上角，面板可随时关闭。
 
-1. both streams are reduced to 10 ms RMS→dB envelopes,
-2. a microphone VAD segment is correlated against the loopback envelope over a
-   0–450 ms delay search,
-3. the segment is treated as speaker echo when the envelopes are strongly
-   correlated **and** the microphone is not louder than the loopback by more than
-   6 dB (louder means the user is talking over it — double-talk, kept),
-4. a text-level backstop drops a mic line that repeats a recent loopback line.
+## 环境要求
 
-Tuning: `DSH_MEETING_AEC=shadow` records the decisions without dropping audio,
-`DSH_MEETING_AEC=off` disables the gate. Headphones are still the best remedy;
-the gate cannot undo driver-level AEC, Bluetooth nonlinear echo, or a user
-speaking far quieter than the speakers.
+| 项目 | 要求 |
+|---|---|
+| 操作系统 | Windows 10/11 x64 |
+| DSH | 0.2.1 及以上的 Desktop/Web profile |
+| 本地语音 | 在 DSH 插件管理中启用官方 **「语音输入」** 组合包（`@deepseek-ai/dsh-experimental-voice-input-bundle`） |
+| 模型 | 本地 SenseVoice int8（约 240 MB）与 CAM++ 声纹嵌入（约 27 MB，按需下载） |
+| 模型账号 | DSH 已配置默认模型与凭据（如 DeepSeek Account） |
+| 联网搜索 | 可选；DSH 已配置 web 搜索提供方 |
 
-## My speech drafts (讲词 / 串词)
+> 为什么需要「语音输入」组合包：它提供 `ctx.speechToText` 服务和 SenseVoice 本地识别器。本插件不重复打包识别模型，也不上传音频到云端。
 
-1. Open settings → **我的信息**, enter **我的姓名** (and optionally the
-   organization) and save. The profile is stored on this machine and survives
-   restarts.
-2. Upload or paste the meeting agenda. If at least one agenda speaker matches
-   the saved name, the plugin automatically writes:
-   - **我的讲词** — for the agenda slots that belong to the user;
-   - **我的串词** — the transitions the user has to say around those slots.
-3. Open the **讲词串词** tab to read or regenerate the draft. The textarea in
-   **生成提示词** is the writing instruction sent to the model; edit it and press
-   **用这个提示词重新生成**. Leave it empty to use the built-in default.
+## 安装
 
-Nothing is generated when no name is saved, or when the saved name does not
-appear in the agenda: the draft is for the user only, never a generic script,
-and an unmatched name must not spend a model call.
-
-## First open of the day (setup flow)
-
-When there is no meeting record for today yet, opening the panel starts a
-three-step setup: name / organization / role, agenda upload (txt, md, csv, json,
-PDF, Word, **PPT**, Excel, ODF, screenshots); the pages are rendered to images and handed to the model together with the extracted text, and the model decides whether to read the text, look at the pages, or both) parsed into a
-structured agenda (and into the meeting topic, domain and the user's role), then
-confirmation in an editable table — start/end time, speaker, organization and
-topic can all be changed, rows added or removed. The microphone switch sits right
-before **开始听会**, with On / Follow meeting / Off choices. New settings default
-to Off; Follow does not record when the meeting mute state is unknown.
-
-As soon as that is confirmed, a host — or whoever owns the first agenda slot —
-gets their first cue card (opening / thanks) immediately, without starting the
-meeting. The same structured table is available in the settings panel, and
-"重新初始化会议" re-runs the flow.
-
-## Requirements
-
-- Windows 10/11 x64.
-- DSH 0.2.1+ with the official **Voice Input** bundle enabled
-  (`@deepseek-ai/dsh-experimental-voice-input-bundle`).
-- A configured DSH default model and credentials.
-- Optional: a configured DSH web-search provider for Q&A lookup.
-- The local SenseVoice model (about 240 MB) and, if speaker labels are on, the
-  CAM++ speaker-embedding model (about 27 MB) are downloaded on first use.
-
-## Install
+### 方式一：从本地目录安装（开发）
 
 ```powershell
-# from npm
-dsh plugin --profile desktop add dsh-plugin-live-meeting
-# or from a local checkout
+# 在 DSH 仓库/桌面版中，把插件链接进 desktop profile
 dsh plugin --profile desktop add D:\path\to\dsh-plugin-live-meeting
 ```
 
-Then enable **Voice Input** and **Meeting Assistant** in DSH's plugin manager.
-Open the meeting assistant from the Session header, open settings, and use
-**Local model manager** to auto-download SenseVoice (about 240 MB) and, when
-speaker labels are enabled, CAM++ (about 27 MB). If auto-download fails, use the
-official links and import the local file/directory; the plugin verifies it and
-copies it into `models/`.
+然后在 DSH 的「插件管理」里启用：
 
-See [README.zh.md](README.zh.md) for the full Chinese guide, architecture,
-privacy notes, and troubleshooting.
+1. **官方「语音输入」组合包**（首次必需）；
+2. **会议助手**（`dsh-plugin-live-meeting`）。
 
-## Architecture
+如果使用手动链接，也可以把包目录放到 profile 的 `node_modules` 下，并在 profile 的 `cordis.patch.yml` 追加：
 
-```text
-system audio -> WASAPI loopback (native helper) -> downmix/resample 16 kHz
-  -> energy VAD utterances -> CAM++ speaker embedding + online clustering
-  -> SenseVoice (local) -> DSH LLM (domain correction + translation) -> SSE
-  -> rolling minutes (LLM) and Q&A (minutes + transcript + optional web search)
-
-microphone -> WASAPI capture -> 16 kHz -> echo gate (loopback envelope
-  correlation, double-talk kept) -> labelled 自己
-
-agenda (txt/md/csv/json) -> structured entries -> current time slot,
-speaker/org reference, and the only agenda input of every prompt
-
-structured agenda + my-name profile + role -> LLM (editable writing prompt)
-  -> Markdown 讲词/串词 (host: opening + per-session transitions + closing)
-  -> stored with the meeting, or as a pending draft before it starts
+```yaml
+- insert:
+    - id: meeting
+      name: dsh-plugin-live-meeting
 ```
 
-The native helper is `native/LoopbackCapture.cs` (C# / .NET Framework 4.x). A
-prebuilt `native/LoopbackCapture.exe` ships with the package; rebuild with
-`node scripts/build-native.mjs`.
+### 方式二：从 npm 安装（发布后）
 
-## Development
+```text
+dsh plugin --profile desktop add dsh-plugin-live-meeting
+
+# 或通过 plugin_manager 工具
+plugin_manager action=install_bundle target=dsh-plugin-live-meeting@0.4.1
+```
+
+安装后按提示启用「语音输入」组合包。
+
+## 首次使用（当天第一次打开会进入初始化）
+
+当天还没有任何会议记录时，打开「会议助手」会直接进入三步初始化，确认完就能开始听会：
+
+1. **我是谁**：填写姓名、单位，并确认角色（主持人 / 讲者 / 讨论嘉宾 / 参会者）。角色会永久保存；日程导入后 AI 还会按日程重新判断一次，你也可以改。
+2. **导入会议日程**：上传、拖拽或粘贴日程。支持 `txt / md / csv / json`，`PDF / Word / PPT / Excel / ODF` 和 `png / jpg / webp / bmp` 截图——**PPT 也可以**（幻灯片会被渲染成页面截图，连同提取到的文字一起交给模型；由模型自己判断用文字、看图还是两者结合）。上传后立即由模型解析成结构化日程（同时判断会议主题、会议领域和我的角色），解析结果直接出现在下面的表格里；「应用日程（AI 解析）」用于修改文字后重新解析。
+3. **确认会议信息**：确认或修改会议主题、会议领域，并在**结构化日程表格**里直接改时间、讲者、单位、主题，也可以增删行。麦克风开关在「开始听会」旁边；默认关，会议跟随暂时停用。点「完成初始化」即可开始听会。
+
+确认之后，如果**你是主持人**，或者**日程第一项就是你**，插件会立刻为你生成第一张串词（开场致辞 / 上场感谢），不必等到开会。
+
+设置面板里同样是这张结构化表格，随时可改并保存；「重新初始化会议」可以重新走一遍上面的流程。当天已有会议记录时不会自动弹初始化。
+
+## 使用要点
+
+1. **准备本地语音模型**
+   - 打开会话右上角的「会议助手」；
+   - 打开设置 →「本地模型管理」→ 点 SenseVoice 的「自动下载」；
+   - 约 240 MB，进度会实时显示；下载完成后状态变为「已就绪」。
+   - 需要按音色区分发言人时，在同一卡片点 CAM++ 的「自动下载」（约 27 MB）；不需要时保持关闭即可。
+   - 如果自动下载失败：点卡片里的官方下载页手动下载；SenseVoice 需要 `model.int8.onnx`、`tokens.txt`、`silero_vad.onnx`，把这三个文件放在同一目录，CAM++ 只需 `campplus_zh_16k.onnx` 文件；把本地路径填进卡片输入框，点「导入并复制」，插件会校验 SHA-256 并复制到插件 `models/` 目录。
+2. **填写我的姓名**
+   - 打开设置 →「我的信息」，填写「我的姓名」（可填单位），点「保存我的信息」。
+   - 姓名永久保存在本机 `~/.dsh/meetings/profile.json`，重启 DSH 不会丢；清空姓名后保存即可删除。
+   - 它是生成讲词的前提：日程里的讲者写法和你的姓名一致时（大小写/空格不敏感，支持包含关系），插件才会认为那个环节属于你。
+3. **上传会议日程**（可选，推荐）
+   - 设置里的「会议日程」支持上传、拖拽或直接粘贴 `txt / md / csv / json`，也支持 `PDF / Word / PPT / Excel / ODF` 和 `png / jpg / webp / bmp` 图片；Office/PDF 由 DSH 自带的 LibreOffice 在本机渲染，图片用 Windows 本机 OCR，文件不上传；
+   - 文本格式示例：
+     ```
+     14:00-14:30 张医生（市医院） 创面修复病例分享
+     14:30-15:00 李主任（省医院）：糖尿病足多学科协作
+     15:00-15:20 讨论
+     ```
+   - CSV：`start,end,speaker,org,topic`；JSON：`[{"start":"14:00","end":"14:30","speaker":"张医生","org":"市医院","topic":"病例分享"}]`。
+   - 面板会显示当前日程；校正、纪要和问答会参考当前时间、讲者姓名和单位。
+   - 如果日程里出现了你的名字（或者你的角色是主持人），「讲词串词」页会自动生成属于你的讲词和串词；非主持人且姓名不在日程里时不会生成。
+4. **设置会议上下文**（开始前或会议中都可以改）
+   - **会议主题**：例如「2026 Q3 产品路线图评审」。它会影响校正、翻译、纪要以及讲词的措辞。
+   - **会议领域**：医学 / 科技 / 游戏 / 金融 / 法律 / 教育 / 制造 / 市场 / 科研 / 自定义。自定义领域可填「半导体设备」之类的具体方向。
+   - **术语表**（可选）：每行 `原文=期望写法`，例如：
+     ```
+     DSH=DeepSeek Harness
+     SenseVoice=本地语音识别
+     ```
+   - **翻译目标**、**识别语言**、**纪要语言**、**采集设备**。
+5. **开始听会**
+   - 麦克风仅保留手动开／关，初始关闭；不需要记录自己的发言就关掉，插件不会采集麦克风；
+   - 确认会议软件的扬声器/耳机输出到「系统默认播放设备」（或在设置里选具体设备）；
+   - 如果需要记录自己的发言（标为「自己」），保持麦克风开启；外放时插件会用系统声音做参考抑制回声，但戴耳机效果最好；
+   - 会采集电脑上所有播放声音，请暂停音乐、视频等其他音频。
+6. **看转写、读纪要、提问、看讲词**
+   - 「实时转写」：同一声纹的连续发言约 30 秒后在句末分段；每分钟仅校准有变化的发言段。点发言块右侧可删除整段（「识别原文」里可删单行），点发言人可改名并勾选「同步修改这个声纹的所有记录」。
+   - 「会议纪要」：点「生成纪要」按当前转写和结构化日程写一版，结束会议时生成最终版；写的是会议流程与内容，不是模板化的结论/待办清单。删除或修改转写后可以重新生成，已结束的会议也可以。
+   - 「讲词串词」：显示为你生成的参考稿；可以点「重新生成」刷新，或在「生成提示词」里改写作要求（风格、长度、重点）后点「用这个提示词重新生成」；留空则使用默认提示词，「恢复默认提示词」可清空自定义要求。主持人会议中重新生成会带入实时转写与纪要。
+   - 「提问」：例如「刚才提到的三个风险是什么？」「把预算数字整理一下」「帮我查一下这个政策的最新版本」。联网开关决定是否检索外部资料。
+
+## 它如何工作
+
+```text
+会议软件 / 系统声音        我的麦克风（可选）
+        │                        │
+        ▼                        ▼
+Windows WASAPI loopback      WASAPI 麦克风采集
+        │  原始 PCM              │  原始 PCM
+        └──────────┬─────────────┘
+                   ▼
+Host：降混 + 重采样到 16 kHz mono，分别做 VAD
+                   │
+         ┌─────────┴──────────┐
+         ▼                    ▼
+系统音频：CAM++ 声纹聚类     麦克风：回声门控（用系统音频包络做参考）
+         │                    │  只保留真实近端语音，固定标为「自己」
+         └─────────┬──────────┘
+                   ▼
+SenseVoice 本地识别（sherpa-onnx，CPU，离线）
+                   │  ASR 原文
+                   ▼
+DSH 模型（ctx.llm）：领域校正（默认不翻译）
+                   │  同一发言人连续句合并成发言块
+                   ▼
+每分钟：仅二次校准有变化的发言段
+                   │
+                   ├── 会议纪要（按结构化日程与流程记录，不是模板结论清单）
+                   └── 提问（纪要 + 转写 + 结构化日程 + 可选 ctx.web 搜索）
+```
+
+- **音频路径**：浏览器不调用 `getDisplayMedia`/`getUserMedia`（DSH 的 Electron 会话拒绝了所有渲染进程权限），而是由 Host 启动 `native/LoopbackCapture.exe`，通过回环 TCP 把 PCM 交给 Node。exe 随包提供，也可用 `node scripts/build-native.mjs` 从 `native/LoopbackCapture.cs` 重新编译。麦克风使用同一 exe 的 `--source mic` 模式。
+- **发言人路径**：每段 VAD 音频在送 ASR 前先过 CAM++ 声纹嵌入，得到 192 维向量；在线余弦聚类把相近向量归到同一个发言人。切换时有连续性保护：与上一位仍较接近的短句不会新建发言人，避免同一人一句话被拆成两个标签。连续同一发言人按声纹归组，并在约 30 秒后的句末拆分显示。日程里**只有当前时段恰好一位讲者**时才会自动建议姓名；多人环节视为轮流发言，不自动命名。
+- **麦克风路径**：麦克风音频不参与声纹聚类，固定标为「自己」；与系统音频同时进入同一个 ASR 队列。送 ASR 之前先做回声门控：系统音频（loopback）是最可靠的参考——两路都压缩成 10 ms RMS→dB 包络，在 0–450 ms 延迟范围内搜索互相关；相关性强、且麦克风不比系统声音明显更响（用户没有同时说话）的整段判定为外放回声并丢弃；用户压过回声说话（双讲）时保留。最后再加一道文本级兜底：麦克风转写结果与最近 25 秒内的系统音频转写高度相似时按重复丢弃。可用环境变量 `DSH_MEETING_AEC=shadow` 只记录判定不丢音频、`DSH_MEETING_AEC=off` 关闭。
+- **日程路径**：解析后的日程条目用于当前时段匹配；只有恰好一位参与人的环节才用于建议新发言人的名字。所有生成（校正、纪要、问答、讲词、串词）只读取结构化 `entries`，绝不把日程框里的原始文字/OCR 文本拼进提示词；AI 解析成功后，日程框显示的是结构化生成的文本。Word/PPT/ODF 直接读 OOXML/ODF 文本；PDF、旧版 Office 和图片由 DSH 自带的 LibreOffice 渲染成本机 PNG 页面后走 Windows OCR；临时文件在识别后删除。
+- **讲词/串词路径**：结构化日程条目 + 本机 profile 里的「我的姓名 / 角色」→ 讲者与姓名匹配的条目被标记为「我的环节」→ 一次 `ctx.llm` 调用，按可编辑的「写作要求」生成。主持人不要求姓名出现在日程里，输出完整的主持稿（开场白、每个环节的衔接、结束语），生成时带入实时转写、纪要、会议基本信息与结构化日程；多人讨论时按嘉宾分别衔接。非主持人仍只写自己的环节。草稿保存为 `scripts.md`（进行中的会议）或 `script-draft.json`（还没开始听会时）。
+- **校正策略**：整理成最接近原意的有效句子，允许必要的局部改写和语序调整，不总结、不扩写；数字、日期、金额、剂量、否定和条件保持原意；姓名和术语仅在发音及上下文充分支持时按日程/术语表修正，证据不足保留原文。校正失败的句子显示原文并标红，可一键重试。模型没有遵守批量标记格式时，会自动退化为逐句纯文本校正/翻译，保证实时会议不被格式问题卡住。
+- **上下文预算**：问答选取问题相关原文及近期发言，最多约 14k 字符，不重复发送译文；纪要覆盖全场转写，长会议分段归纳后分层合并，复用未变化片段，避免重复读取全场。
+- **数据位置**：`~/.dsh/meetings/<id>/meta.json`、`transcript.json`、`summary.md`、`answers.json`、`scripts.md`；我的姓名在 `~/.dsh/meetings/profile.json`，未开始听会时的讲词草稿在 `~/.dsh/meetings/script-draft.json`。原生采集器编译/副本在 `~/.dsh/meetings/.native/`，声纹模型在 `~/.dsh/meetings/.models/`。
+
+## 隐私
+
+- 音频只在本机进程之间通过 `127.0.0.1` 传输，不写入磁盘，不上传。麦克风与系统音频走同一条本机回环通道。
+- 日程文件只在 Host 临时目录停留一次转换/OCR 调用，随后立即删除；识别出的文字保存在本机会议目录。Office/PDF 由 DSH 自带的 LibreOffice 在本机渲染，不联网。
+- 本地 SenseVoice 推理在 Host 的 CPU 上完成；模型缓存由 DSH 语音输入组合包管理。CAM++ 声纹模型也只在本机 CPU 上运行，用于聚类「是否同一个人」，不用于身份认证。
+- 模型文件只保存在本机：插件自己的 `models/asr`、`models/speaker` 或 DSH 语音缓存；导入时只读取用户指定的本地路径，不上传文件。
+- 上传的会议日程和发言人名称只保存在本机会议目录；日程会作为提示词的一部分发给模型，与转写文字相同的隐私边界。
+- 我的姓名/单位只保存在本机 `~/.dsh/meetings/profile.json`；讲词/串词草稿只保存在本机（`scripts.md` / `script-draft.json`）。只有真正生成讲词时，日程、姓名/单位和写作要求才会进入模型提示词；没有匹配到姓名时不会发送。
+- 转写文字会发送给你在 DSH 中配置的模型（用于校正、翻译、纪要与问答）；这与你在 DSH 里正常对话使用同一个提供方和凭据。
+- 只有当提问时打开「联网查资料」，问题才会进入 DSH 的 web 搜索提供方；回答中的外部来源会列在气泡下方。
+- 会议记录保存在本机 `~/.dsh/meetings`，不会自动同步。
+
+## 已知限制
+
+- **仅 Windows x64**：采集器使用 WASAPI；其他平台会明确报错。
+- **麦克风回声**：同时采集系统声音和麦克风时，如果外放，麦克风仍会录到会议声音。插件会用系统声音做参考做回声门控（基于包络互相关的段级判定 + 文本级重复兜底），但蓝牙 HFP、混响、非线性失真、驱动自带 AEC 等场景无法保证；用户说话明显比扬声器小声的双讲也可能被误判。**戴耳机仍是最稳的方案**，也可以直接用「开始听会」旁的麦克风开关关闭采集；调参可用 `DSH_MEETING_AEC=shadow` 观察判定。
+- **二次校正有长度上限**：每分钟的整段校正在约 14k 字符的最近会话范围内进行；更早的发言仍保留原校正结果，不会被丢弃。
+- **日程文件 OCR/提取**：Word/PPT/ODF 直接提取文字，准确度高；PDF、旧版 `.doc/.ppt/.xls` 和图片走 LibreOffice 渲染 + Windows OCR，复杂排版/低分辨率可能识别不准。识别失败时仍可手动粘贴文字日程。
+- **没有说话人实名识别**：音色聚类只能回答「这几段是不是同一个人」，不能知道姓名。日程只提供建议名称；真实姓名需要你手动填写，或以后做声纹注册（需要本人同意）。
+- **发言人可能被合并或拆开**：音色相近、短促应答、重叠说话、变声/远场麦克风都可能影响聚类。面板提供灵敏度调节和手动改名；同一发言人连续说话已做连续性保护，但无法保证 100%。
+- **日程建议可能不准**：当前日程只有一位讲者时会自动建议该姓名（标记「日程推测」）；如果实际说话人不是日程上的那位，请直接改名。
+- **日程时间按本机时钟匹配**：日程使用本地时区的 `HH:MM`；跨时区或延迟开始时，「当前日程」可能偏早/偏晚，可手动改日程。
+- **讲词/串词是参考稿**：模型按结构化日程、角色（主持人的话还带实时转写与纪要）生成，可能写得空泛，或与你的真实意图有出入；主持人稿覆盖开场/衔接/结束，非主持人不替别人拟稿。建议会前过一遍，或在「生成提示词」里补充你的风格、重点和长度要求后重新生成。
+- **姓名匹配是字面匹配**：非主持人只有日程讲者与「我的姓名」相同或互相包含时才算「我的环节」（忽略空格和间隔号）；主持人不依赖姓名匹配。日程里写「张主任」而姓名是「张伟」时匹配不到，需要把日程改成一致写法，或把姓名改成日程里的写法；修改后点「重新生成」。
+- **修改日程后讲词可能过期**：日程更新时，如果姓名仍匹配会自动重写，否则只在页面上提示过期；改主题或写作要求不会自动重写，需要点「重新生成」。
+- **采集的是整个默认播放设备**，不是单个应用。会混入系统提示音、音乐等；请会议期间保持安静。
+- **没有说话人分离**（重叠语音）：转写按停顿切句；两个人同时说话时无法把两路声音拆开。
+- **SenseVoice 是非流式识别**：一句话说完、停顿约 0.6 秒后才出整句；不是逐字上屏。
+- **长句会被 20 秒切断**：连续不停顿的长篇发言会按 20 秒分段。
+- **领域校正依赖模型质量**：专有名词最好写进术语表；模型仍可能改错，原文始终保留。
+- **模型下载**：SenseVoice 首次约 240 MB，CAM++ 约 27 MB；HuggingFace/GitHub 不可达时会尝试镜像。自动下载失败可在「本地模型管理」里按官方链接手动下载，再指定本地路径导入。
+- **DSH 升级**：`@deepseek-ai/dsh-experimental-*` 是实验性包，升级后 API 可能变化；本插件只依赖 `ctx.speechToText`、`ctx.llm`、`ctx.web` 与 `webServer` 的稳定面。
+
+## 故障排查
+
+| 现象 | 处理 |
+|---|---|
+| 面板显示「语音服务未启用」 | 在 DSH 插件管理中启用官方「语音输入」组合包，然后刷新页面。 |
+| 模型一直 `unprepared` | 打开设置 →「本地模型管理」点「自动下载」；若下载失败，按官方链接手动下载后用「导入并复制」指定本地路径；也可配置 `modelOrigins` 使用可达镜像。 |
+| 开始后没有转写 | 确认会议声音从默认播放设备输出；在设置里换采集设备；确认系统音量非静音；查看面板底部语音状态。 |
+| 转写有内容但没有校正/翻译 | 检查 DSH 默认模型与账号；面板底部会显示当前 provider/model。 |
+| 提问没有联网结果 | DSH 未配置 web 搜索提供方，或搜索失败；回答仍会基于会议内容。 |
+| 发言人被拆开/合并 | 调低/调高「发言人区分灵敏度」（0.58 更敏感、0.74 更容易合并），或直接改名；短促应答和重叠说话最容易出错。 |
+| 日程的「当前」不对 | 点顶部日程条，在下拉列表里手动指定当前环节；恢复自动判断选「按时间自动判断」。 |
+| 讲词/串词没有生成 | 非主持人：确认「我的信息」里的姓名已保存、且日程里的讲者写法和它一致（空格不敏感，支持包含关系）；主持人：确认角色是「主持人」、填了「我的姓名」且日程非空。也可以点「讲词串词」页的「重新生成」查看具体原因。 |
+| 讲词生成失败/一直报模型错误 | 检查 DSH 默认模型与账号；「讲词串词」页会显示模型返回的错误。修改「生成提示词」后重试，或清空提示词用默认要求。 |
+| 改了提示词但内容没变 | 修改提示词只是编辑文本，需要再点「用这个提示词重新生成」才会生效。 |
+| 日程图片/文件识别不出来 | 换更清晰、正对屏幕的截图，或改用 Word/PPT/文字版 PDF；Windows OCR 需要中文语言包（本机已检测到 `zh-Hans-CN`）。也可以直接把文字粘贴到日程框。 |
+| 麦克风没有「自己」 | 检查「开始听会」旁的麦克风开关是否打开；确认 Windows 麦克风隐私设置允许桌面应用使用麦克风；在设置里选对麦克风设备；开始听会后再说话。 |
+| 「自己」和发言人的话仍然重复 | 回声门控没有覆盖这种情况（蓝牙、强混响、驱动 AEC、双讲）。戴耳机最稳；也可关闭麦克风开关；想诊断判定时用 `DSH_MEETING_AEC=shadow` 重启后再看 `~/.dsh/meetings/<id>/` 与面板诊断接口 `/dsh-meeting/debug`。 |
+| 删除了转写但纪要没变 | 删除不会自动改纪要；到「会议纪要」页点「重新生成纪要」。 |
+| 会议结束后想改发言人/删记录 | 直接点发言人 chip 改名（可勾选同步声纹），或在发言块上删除；已结束和历史会议同样可用。 |
+| 侧边栏没有让出空间/图标不绿 | 刷新页面加载最新 `client.js`；图标只在 `listening`/`capturing` 时绿色呼吸，`preparing` 是琥珀色，`error` 是红色。 |
+| 每分钟二次校正没有更新 | 只有出现新转写且距上次校正约 1 分钟时才会触发；可点「重新生成纪要」旁的刷新或等待下一次。 |
+| 声纹模型下载失败 | 关闭「按音色区分发言人」仍可正常转写；或在「本地模型管理」里手动指定 `campplus_zh_16k.onnx` 导入，插件会自动复制到 `models/speaker/`。 |
+| 面板打不开 | 确认插件已启用并刷新页面；查看 DSH 日志里是否有 `meeting` 相关错误。 |
+| 采集器启动失败 | 删除 `~/.dsh/meetings/.native/` 后重试；或运行 `node scripts/build-native.mjs` 重新生成 exe。 |
+
+## 第三方组件
+
+- **SenseVoiceSmall**（FunAudioLLM / ModelScope）：由 DSH 官方「语音输入」组合包按需下载并在本地 CPU 上推理。
+- **CAM++ 说话人嵌入**（3D-Speaker / 通义实验室，Apache-2.0）：本插件从 sherpa-onnx 发布页按需下载，只用于本机聚类，不做身份认证。
+- **sherpa-onnx / onnxruntime**：随 DSH 安装，本插件通过 DSH 的 `sherpa-onnx-node` 加载，不重复分发原生运行时。
+- **Windows OCR**：通过 `native/ocr-agenda.ps1` 调用系统 `Windows.Media.Ocr`，只处理本机日程截图。
+- **LibreOffice Kit**：使用 DSH 自带的 `@deepseek-ai/libreoffice-kit` 在本机把 PDF/旧版 Office 渲染为 PNG 页面，再交给 Windows OCR。
+- **WASAPI**：同一 `native/LoopbackCapture.exe` 支持 `--source loopback`（系统声音）和 `--source mic`（麦克风）。
+- **WASAPI loopback**：通过 Windows 自带的 .NET Framework 编译/运行 `native/LoopbackCapture.cs`，不依赖第三方音频库。
+
+## 刷新与重启
+
+- 第一次安装/启用插件后，刷新正在使用的 DSH 页面（或重启 DSH），让浏览器加载 `client.js`。
+- 修改 `client.js` 后刷新页面；修改 Host 侧 `lib/*.mjs` 后，DSH 的 HMR 会重新加载插件（没有 HMR 时重启 DSH）。
+- 会议进行中刷新页面不会中断 Host 的采集；重新打开面板会从 `/dsh-meeting/state` 恢复当前会议。
+- 「我的姓名」和讲词草稿保存在本机，刷新页面、重启 DSH、换一场会议都不会丢；未开始听会时上传日程生成的讲词会随 `script-draft.json` 恢复，开始听会后写入该会议的 `meta.json` / `scripts.md`。
+
+## 开发
+
+```text
+index.js                 Host 入口：路由注册、生命周期
+client.js                Web 客户端：标题栏入口 + 右侧侧边栏（portal 到 body）
+lib/meeting.mjs          会议状态机：采集、ASR 队列、校正队列、纪要、问答、持久化
+lib/routes.mjs           HTTP/SSE 路由
+lib/native.mjs           WASAPI 采集器构建/启动、设备枚举
+lib/audio.mjs            降混、重采样、VAD、WAV 编码
+lib/aec.mjs              麦克风回声门控（loopback 包络互相关 + 双讲保护 + 文本相似度）
+lib/asr.mjs              ctx.speechToText 适配与模型准备
+lib/speaker.mjs          CAM++ 声纹嵌入、在线聚类、模型下载
+lib/agenda.mjs           日程解析、当前时段、姓名/单位参考
+lib/script.mjs           讲词/串词提示词、「我的环节」姓名匹配
+lib/office.mjs           PDF/Word/PPT/Excel/ODF 文本提取与 LibreOffice 渲染
+lib/models.mjs           本地模型状态、自动下载与手动导入/校验/复制
+lib/ai.mjs               ctx.llm 校正/翻译/纪要/讲词/问答，ctx.web 搜索
+lib/util.mjs             HTTP/文本工具
+native/LoopbackCapture.cs  WASAPI loopback / 麦克风采集器（C# / .NET Framework 4.x）
+native/ocr-agenda.ps1      Windows 本机 OCR（日程图片）
+scripts/build-native.mjs  重新编译 native exe
+```
 
 ```powershell
-npm run check
-npm run selftest
+cd dsh-plugin-live-meeting
+npm run check            # node --check 全部入口
+npm run selftest         # 日程解析、讲词提示词、声纹聚类、重采样/VAD 的纯本地测试
 node scripts/build-native.mjs --check
 ```
 
-`client.js` is loaded as a classic script through DSH's module loader; reload the
-page after editing it. Host modules are reloaded by DSH HMR.
+安装到运行中的 DSH 后，修改 `client.js` 需要刷新页面；Host 侧模块由 DSH 的 HMR 重新加载。
 
-## Speech blocks and automatic microphone capture
+## 发言分段与麦克风自动检测
 
-A continuous speaker block closes at the first sentence ending at or after
-30 seconds, using calibrated punctuation. Text after that sentence moves into
-the next block. Without a reliable sentence ending, a 60-second fallback bounds
-the block. SenseVoice has no word timestamps: sentence times, raw-ASR fragment
-boundaries and translation fragment boundaries are estimated by character
-position. Every character is retained, but raw text and translations can be cut
-inside a word. Calibration includes the meeting topic, structured agenda and
-speaker name; unchanged refined blocks are not submitted repeatedly.
+同一讲话人的连续发言，在约 30 秒后的第一个完整句末拆成下一条信息，
+使用 LLM 校准后的句号、问号、感叹号或分号。没有可靠句末时，以 60 秒兜底。
+SenseVoice 不提供逐字时间戳，句末时间、原始 ASR 和译文的切分位置按字符比例估算；
+所有字符保留，但原文和译文片段可能在词中间切开。校准携带会议主题、结构化日程和
+当前讲者姓名；已经完成整段校准且没有新内容的记录不会重复提交给 LLM。
 
-Microphone control has three modes: **On**, **Follow meeting**, and **Off**.
-On records directly; Off stops recording and monitoring. Follow meeting requires
-a confirmed application-level microphone signal, and follows both on and off.
-An open Windows capture session or an unmuted system audio session is not proof
-that Tencent Meeting's own microphone is on. In the tested Tencent version,
-neither the main nor floating button exposes a readable accessibility state.
-Reliable automatic Tencent following is therefore currently unavailable: Follow
-shows an unknown status and does not record. Use On/Off manually. No screen-image
-heuristic is used to guess permission to record. New settings default to Off;
-legacy automatic settings migrate to Follow with the same unknown-state behavior.
+麦克风“跟随会议”模式暂时停用，仅保留手动“开／关”，默认关闭。
+已有跟随或自动检测设置会按关闭处理，API 也拒绝新的跟随请求，不启动应用麦克风状态监测。
 
-## LLM quality and token use
+## LLM 质量与 Token 控制
 
-Calibration produces the closest meaningful sentences rather than a verbatim
-ASR copy. It removes nonsemantic fillers, false starts and redundant repetition,
-while preserving real references, meaningful short replies, negation, conditions,
-numbers and uncertainty. Explicit self-corrections follow the final intended
-statement. Pure-filler entries are hidden from effective transcripts and LLM
-context without translation/recovery calls. Original ASR remains archived in
-transcript.json with an omitted flag, including after history reload.
+校准会删除无意义的“嗯/啊/呃”、没有真实指代的“这个/那个”、无信息增量的重复和
+无效起句；保留“这个方案”等实际指代、有意义的简短应答、否定、条件和不确定语气。
+目标是贴近原意的有效句子，不是逐字复刻 ASR。纯填充词条目隐藏于有效转写和 LLM
+上下文之外，不产生多余翻译/恢复请求；原始 ASR 仍保存在 transcript.json（omitted 标记），
+重新加载后也不会当成有效内容恢复。明确自我纠正以最终表述为准，不误删对比数字。
 
-System messages contain task rules; dynamic topics, schedules, speakers,
-glossaries, transcripts and web snippets are separate JSON reference material.
-Schedules describe plans, transcripts describe actual speech, and prior answers
-are context rather than independent evidence. Calibration uses a small read-only
-preceding window, input-sized batches and output budgets. Only missing entries
-recover; successful corrections and translations are reused. Transport failures
-use Host retries rather than repeated per-line calls. Truncated output is not
-published as complete; calibration can recover only unfinished entries.
+系统提示词只保留任务规则，主题、日程、讲者、术语表、转写及网页放入单独的 JSON
+参考材料。日程代表计划，转写代表实际发言；历史问答不作为独立事实依据。
+校准带最近少量只读前文，按输入长度拆批和分配输出预算。只恢复缺失条目，成功的
+校准/翻译不重复请求；网络失败由 Host 的重试策略处理，避免为每行重复重试。
+模型返回截断结果时不把它标为完成；校准可保留完整条目，仅恢复未完成的条目。
 
-Minutes cover all transcript chunks instead of discarding the beginning. Beyond
-about 10k characters, bounded chunk notes are combined hierarchically. Up to 128
-notes are cached in memory per plugin instance; changed text, speaker labels,
-terminology, language or model invalidate the relevant notes. Initial full
-coverage can cost more than the old tail-only input, while regeneration reuses
-unchanged notes. Changes during generation invalidate stale results.
+长会议纪要不再丢弃前半场：超过约 10k 字符时逐段归纳，再合成全场纪要。片段缓存
+仅存在当前插件实例的内存中，上限 128 条；内容、讲者、术语、语言或模型变化会令相关
+缓存失效。第一次完整处理长会议可能比旧的尾部截断消耗更多 Token，但重新生成可以
+复用未变化的片段。生成期间材料发生修改，旧结果不会覆盖新内容。
 
-Minutes that hit the output limit retry once with a 10,000-token ceiling and a concise complete-document target. A second truncation remains an error.
+纪要触及输出上限时，自动提高到 10,000 Token 并要求简洁完整收尾，仅重试一次；再次截断仍报告失败。
 
-Q&A includes previous answers and retrieves relevant original speech across the
-meeting plus a recent window (about 14k transcript characters), without duplicate
-translations. Missing retrieved evidence is not treated as proof that a topic
-was never discussed. Drafts respect user length preferences and role boundaries;
-duration is guidance, and insufficient material may produce a shorter draft or
-an explicit placeholder instead of invented facts or filler. Actual quality and
-cost depend on the selected model and meeting content.
+问答保留最近问答的答案，并从整场原文中选取相关段落和近期发言；明确标注为节选，
+不会因为未选中某段就断言会议未提及。讲词、串词保留用户长度偏好和角色范围；
+时长是参考，资料不足允许缩短或标注待补充，不凑字、不编造讨论流程。
+这些策略减少重复输入和无效请求；实际效果和费用仍取决于模型及会议内容。
 
-Speaker names and organizations never merge voiceprints. Selecting an existing
-name preserves the original acoustic identity; synchronization changes only that
-voiceprint, while turning it off edits only the selected block. Menus show IDs to
-distinguish namesakes. Unknown voices do not reuse manual identities by name.
-Historical voiceprints already merged by older versions cannot be reconstructed
-when their original provenance was not saved.
+发言人改名、单位修改及从日程/已识别名单指定姓名均保留原声纹身份。勾选同步只影响
+同一声纹；取消同步仅修改该段。菜单显示声纹 ID，方便区分同名者。未知声纹的人工
+标签不会按姓名复用。旧版本已经合并、且未保存原声纹信息的历史记录无法自动拆回。
 
-A runtime capture socket reset/close or helper exit retries system capture up to five times within the same meeting. Existing transcripts and elapsed timestamps are preserved. A warning identifies the gap; uncaptured audio cannot be recovered. Initial startup failures still report immediately.
+采集 TCP 连接被重置、关闭或采集器退出时，正在进行的会议会自动重启系统音频采集，最多重试 5 次，保留已有转写并延续原时间轴。重连期间有提示；未采集到的音频无法补回。连续失败才停止会议，启动失败仍立即报错。
 
 ## License
 

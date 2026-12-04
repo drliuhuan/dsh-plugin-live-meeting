@@ -559,52 +559,27 @@ await service.ai.correctOne({ raw: '校正内容', speakerName: '李讲者' }, c
 assert.match(JSON.stringify(calibrationPrompt.messages), /李讲者/);
 assert.match(JSON.stringify(calibrationPrompt.messages), /病例/);
 
-// Detection enables only on an external active session, never after an
-// explicit manual off or after a meeting ends while detection is in flight.
+// Following is temporarily disabled in the UI, settings migration and API.
 serviceMeeting.status = 'listening';
 serviceMeeting.autoMic = true;
 serviceMeeting.micEnabled = false;
-service.detectMicrophones = async () => [];
-let micStarts = 0;
+let micStarts = 0, probes = 0;
 service.startMicCapture = async (meeting) => { micStarts += 1; meeting.micHandle = { stop() {} }; };
+service.detectMicrophones = async () => { probes += 1; return [{ deviceId: 'mic' }]; };
 await service.pollMicActivity(serviceMeeting);
-assert.equal(micStarts, 0);
-service.detectMicrophones = async () => [{ deviceId: 'test-mic', pid: 42, name: 'meeting-app' }];
-await service.pollMicActivity(serviceMeeting);
-assert.equal(micStarts, 0);
-assert.equal(serviceMeeting.micActivity.followState, 'unknown');
-service.detectMeetingMicrophone = async () => ({ enabled: true });
-await service.pollMicActivity(serviceMeeting);
-assert.equal(micStarts, 1);
-assert.equal(serviceMeeting.micDeviceId, 'test-mic');
-service.detectMeetingMicrophone = async () => ({ enabled: false });
-await service.pollMicActivity(serviceMeeting);
-assert.equal(serviceMeeting.micEnabled, false);
-assert.equal(serviceMeeting.micHandle, null);
-await service.setMicEnabled(false);
-await service.pollMicActivity(serviceMeeting);
-assert.equal(micStarts, 1);
-serviceMeeting.micAutoSuppressed = false;
-serviceMeeting.autoMic = true;
-service.detectMicrophones = async () => { serviceMeeting.status = 'ended'; return [{ deviceId: 'test-mic' }]; };
-await service.pollMicActivity(serviceMeeting);
-assert.equal(micStarts, 1);
-serviceMeeting.status = 'listening';
-service.detectMicrophones = async () => { throw new Error('access denied'); };
-await service.pollMicActivity(serviceMeeting);
-assert.match(serviceMeeting.micActivity.error, /access denied/);
-assert.equal(micStarts, 1);
 service.startMicMonitor(serviceMeeting);
-assert.ok(serviceMeeting.micMonitorTimer);
-service.stopMicMonitor(serviceMeeting);
-assert.equal(serviceMeeting.micMonitorTimer, null);
-assert.equal(normalizeSettings({ micMode: 'on' }).micEnabled, true);
-assert.equal(normalizeSettings({ micMode: 'off' }).autoMic, false);
-assert.equal(normalizeSettings({ micMode: 'follow' }).micEnabled, false);
+assert.equal(probes, 0);
+assert.ok(!serviceMeeting.micMonitorTimer);
+assert.equal(normalizeSettings({ micMode: 'follow' }).micMode, 'off');
+assert.equal(normalizeSettings({ autoMic: true, micEnabled: true }).micEnabled, false);
+assert.equal(normalizeSettings({}, { micMode: 'follow', autoMic: true }).autoMic, false);
+await assert.rejects(service.setMicMode('follow'), { code: 'MIC_FOLLOW_DISABLED' });
+await service.setMicMode('on');
+assert.equal(micStarts, 1);
+assert.equal(serviceMeeting.micEnabled, true);
 await service.setMicMode('off');
 assert.equal(serviceMeeting.micEnabled, false);
-assert.equal(serviceMeeting.autoMic, false);
-await new Promise((resolve) => setImmediate(resolve));
+assert.equal(serviceMeeting.micHandle, null);
 
 // A structured (hand-edited) pending agenda must survive start() unchanged:
 // re-parsing the rendered text would collapse the two participants into one.
