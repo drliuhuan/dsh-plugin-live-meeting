@@ -43,6 +43,8 @@ Configure DSH's default model and account, then open **会议助手** from the s
 - DSH may reject MSD retrieval due to network or DNS settings. The UI reports this; existing material remains usable.
 - Audio is processed locally. Transcripts, agenda and personal expertise are sent to the configured DSH model. Online retrieval accesses external sources. Meeting records are stored locally.
 
+Scroll up to view all turns. Speaker edits can apply to the selected turn and later turns with the same voiceprint. Q&A sends the full available transcript and shows its estimated token count above the input. The provider may reject requests that exceed its context limit.
+
 ## License
 
 MIT

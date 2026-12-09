@@ -46,7 +46,6 @@
   };
   var STYLE_ID = 'dsh-meeting-style';
   var STORAGE_KEY = 'dsh-meeting:form:v2';
-  var MAX_RENDER_LINES = 320;
 
   var ROLES = [
     { id: '', label: '未设置' },
@@ -1091,7 +1090,7 @@
                     type: 'checkbox', checked: syncVoiceprint,
                     onChange: function (event) { setSyncVoiceprint(event.target.checked); }
                   }),
-                  '同步修改这个声纹的所有记录'))
+                  '从本段起同步该声纹的后续发言'))
               : null,
             h('div', { className: 'dshm-turnText', 'data-pending': pending ? 'true' : 'false' }, turn.text || (pending ? '识别中…' : '')),
             turn.translation ? h('div', { className: 'dshm-translation' }, turn.translation) : null,
@@ -1363,7 +1362,18 @@
           var turns = active && Array.isArray(active.turns) && active.turns.length > 0
             ? active.turns
             : turnsFromTranscript(transcript);
-          var visibleTurns = turns.slice(-80);
+          var visibleTurns = turns;
+          var qaTranscript = transcript.length ? transcript : turns;
+          var transcriptTokens = React.useMemo(function () {
+            var total = 0;
+            qaTranscript.forEach(function (line) {
+              if (line.omitted || !(line.text || line.raw)) return;
+              var text = (line.text || line.raw) + (line.speakerName || '') + (line.speakerOrg || '');
+              for (var character of text) total += character.charCodeAt(0) < 128 ? 0.3 : 1.5;
+              total += 3; // Approximate timestamp and separators.
+            });
+            return Math.ceil(total);
+          }, [qaTranscript]);
           var correctionErrors = transcript.filter(function (line) { return line.correctionStatus === 'error'; }).length;
           // The setup flow opens for a new meeting, and whenever the meeting
           // context is still empty; it must start at step ①, not at whatever
@@ -1873,7 +1883,7 @@
           }
 
           // Pick a name from the agenda roster, or a name + organization typed
-          // in the same menu.  `sync` renames the whole voiceprint behind this
+          // in the same menu.  `sync` renames this and subsequent records for the voiceprint behind this
           // turn (the Host ignores it for `null`/`self` identities).
           function pickTurnPerson(turnId, name, org, sync) {
             var body = { turnId: turnId, name: name, org: org || '' };
@@ -1881,7 +1891,7 @@
             api(API.turnSpeaker, body).then(function (payload) {
               if (payload.state) setSnapshot(payload.state);
               setSpeakerMenuTurn('');
-              notify(sync === true ? '已指定发言人并同步这个声纹的所有记录：' + name : '已指定发言人：' + name);
+              notify(sync === true ? '已从本段起同步该声纹的后续发言：' + name : '已指定发言人：' + name);
             }).catch(function (error) {
               notify('指定发言人失败：' + error.message);
             });
@@ -3411,6 +3421,7 @@
                     return h(AnswerBubble, { key: answer.id, answer: answer, onDelete: function () { deleteAnswer(answer.id); }, onAnswerNow: function () { answerNow(answer.id); } });
                   })
               ),
+              h('p', { className: 'dshm-muted' }, '转写全文约 ' + (transcriptTokens / 1000).toFixed(2) + 'K Token（估算）'),
               h('div', { className: 'dshm-askBar' },
                 h('textarea', {
                   className: 'dshm-textarea dshm-askInput',

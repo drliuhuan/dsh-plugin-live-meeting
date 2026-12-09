@@ -136,7 +136,8 @@ assert.match(userText(requests[0]), /负责人是李明/);
 assert.match(userText(requests[0]), /上一轮答案HISTORY/);
 assert.match(userText(requests[0]), /闭环校验XYZ/);
 assert.doesNotMatch(userText(requests[0]), /不要重复发送的译文/);
-assert.ok(userText(requests[0]).length < 17000);
+assert.ok(userText(requests[0]).length > 36000);
+assert.match(userText(requests[0]), /讲者0:.*讲者179:/s);
 assert.doesNotMatch(userText(requests[0]), /当前时间/);
 const qaInputChars = userText(requests[0]).length;
 
@@ -203,4 +204,4 @@ assert.ok(chunks.every((chunk) => chunk.length <= 500));
 assert.ok(outputBudget('短句') < outputBudget('较长句子。'.repeat(100)));
 assert.ok(outputBudget('原文', { translation: true }) >= outputBudget('原文'));
 assert.ok(sourceLines(qaLines).includes('[03:00]'));
-console.log(`llm-selftest: recovery, cancellation, full-coverage/cached summaries, evidence boundaries, historical QA, budgets and truncation passed; synthetic QA input ${qaInputChars} chars (previous transcript-only cap 36000)`);
+console.log(`llm-selftest: recovery, cancellation, full-coverage/cached summaries, evidence boundaries, historical QA, budgets and truncation passed; synthetic QA input ${qaInputChars} chars`);
