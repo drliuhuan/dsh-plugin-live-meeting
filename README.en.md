@@ -45,6 +45,8 @@ Configure DSH's default model and account, then open **会议助手** from the s
 
 Scroll up to view all turns. Speaker edits can apply to the selected turn and later turns with the same voiceprint. Q&A sends the full available transcript and shows its estimated token count above the input. The provider may reject requests that exceed its context limit.
 
+Q&A preserves generated text and automatically continues after output truncation, using the full transcript on each request. Background refinement preserves existing transcripts and backs off after failures.
+
 ## License
 
 MIT

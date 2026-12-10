@@ -205,3 +205,30 @@ assert.ok(outputBudget('短句') < outputBudget('较长句子。'.repeat(100)));
 assert.ok(outputBudget('原文', { translation: true }) >= outputBudget('原文'));
 assert.ok(sourceLines(qaLines).includes('[03:00]'));
 console.log(`llm-selftest: recovery, cancellation, full-coverage/cached summaries, evidence boundaries, historical QA, budgets and truncation passed; synthetic QA input ${qaInputChars} chars`);
+
+const continuationRequests = [];
+const deltas = [];
+const continuingAi = new MeetingAi(ctx);
+continuingAi.stream = async (request) => {
+  continuationRequests.push(request);
+  if (continuationRequests.length === 1) {
+    request.onDelta('已生成的开头，');
+    throw Object.assign(new Error('length'), { code: 'LLM_OUTPUT_TRUNCATED', partialText: '已生成的开头，' });
+  }
+  return { text: '接着写完。' };
+};
+assert.equal(await continuingAi.answer({ ...options, lines: qaLines, question: '概括会议', onDelta: (delta) => deltas.push(delta) }), '已生成的开头，接着写完。');
+assert.equal(deltas.join(''), '已生成的开头，接着写完。');
+assert.match(userText(continuationRequests[1]), /讲者0:.*讲者179:.*已生成的开头/s);
+assert.ok(continuationRequests[0].maxTokens > 2200);
+
+let refineAttempts = 0;
+continuingAi.stream = async (request) => {
+  refineAttempts += 1;
+  if (refineAttempts === 1) throw Object.assign(new Error('length'), {
+    code: 'LLM_OUTPUT_TRUNCATED', partialText: '<<<t1>>>第一段。<<<end>>><<<t2>>>未完成'
+  });
+  assert.doesNotMatch(userText(request), /"id":"t1"/);
+  return { text: '<<<t2>>>第二段。<<<end>>>' };
+};
+assert.deepEqual([...await continuingAi.refineTurns([{ id: 't1', text: '第一段' }, { id: 't2', text: '第二段' }], options)], [['t1', '第一段。'], ['t2', '第二段。']]);
