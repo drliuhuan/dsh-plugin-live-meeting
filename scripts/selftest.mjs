@@ -467,6 +467,41 @@ assert.equal(independentVoices.find(voiceA.id).name, '再次更正甲');
 await service.renameSpeaker(voiceB.id, '更正乙', '乙单位');
 assert.equal(voiceMeeting.turns[0].speakerName, '仅本段名字');
 assert.deepEqual(independentVoices.speakers.map((speaker) => Array.from(speaker.centroid)), centroidsBefore);
+const panel = { agenda: { pinnedIndex: 0, entries: [{ participants: ['甲教授', '乙教授', '丙教授'].map((name) => ({ name })) }] }, turns: [] };
+const panelTurn = (id, name, text) => ({
+  id, speakerName: name, voiceprintId: id,
+  lines: [{ id: id + '-line', text, speakerInference: { slot: 0, similarity: 0.72, threshold: 0.66 } }],
+  text
+});
+assert.equal(service.agendaSpeakerSuggestion(panel, { id: 'sp1', created: true }).person.name, '甲教授');
+panel.turns.push(panelTurn('sp1', '甲教授', '第一个主题结束。'));
+assert.equal(service.agendaSpeakerSuggestion(panel, { id: 'sp2', created: true }).person.name, '乙教授');
+panel.turns.push(panelTurn('sp2', '乙教授', '第二个主题结束。'));
+assert.equal(service.agendaSpeakerSuggestion(panel, { id: 'sp3', created: true }).person.name, '丙教授');
+panel.turns[1].text = panel.turns[1].lines[0].text = '接下来有请丙教授。';
+assert.equal(service.agendaSpeakerSuggestion(panel, { id: 'sp2' }).handoff, true);
+const incoming = panelTurn('sp2', '乙教授', '谢谢主持人，我来介绍结果。');
+panel.turns.push(incoming);
+panel.transcript = panel.turns.flatMap((item) => item.lines);
+const context = service.refineSpeakerContext(panel, incoming);
+assert.equal(context.previous.length, 2);
+assert.equal(context.voiceprint.id, 'sp2');
+const guess = { speakerId: 'candidate-3', confidence: 0.97, evidence: '有请丙教授' };
+assert.equal(service.applyContextSpeaker(panel, incoming, context, { ...guess, evidence: '虚构的证据' }), false);
+assert.equal(service.applyContextSpeaker(panel, incoming, { ...context, speakerLocked: true }, guess), false);
+assert.equal(service.applyContextSpeaker(panel, incoming, context, guess), true);
+assert.equal(incoming.speakerName, '丙教授');
+assert.equal(incoming.voiceprintId, 'sp2');
+assert.equal(panel.turns[1].speakerName, '乙教授');
+
+const usageMeeting = { transcriptTimer: null, turnsTimer: null };
+const usageLines = [{ id: 'usage-a' }, { id: 'usage-b' }];
+service.usageScope.run({ meeting: usageMeeting, lines: usageLines }, () => service.recordModelUsage({ tokens: 101, estimated: false }));
+assert.deepEqual(usageMeeting.tokenUsage, { total: 101, estimated: false });
+assert.deepEqual(usageLines.map((line) => line.modelTokens), [51, 50]);
+assert.ok(usageLines.every((line) => line.tokensEstimated));
+clearTimeout(usageMeeting.transcriptTimer);
+clearTimeout(usageMeeting.turnsTimer);
 const laterVoice = makeLine('v3', voiceA.id, voiceA.name, '同声纹后续发言。', 90000);
 voiceMeeting.transcript.push(laterVoice);
 const laterTurn = service.findOrCreateTurn(voiceMeeting, laterVoice);
@@ -483,7 +518,8 @@ await service.load(voiceMeeting.id);
 await service.renameSpeaker(voiceA.id, '历史更正甲', '甲单位');
 assert.equal(service.active.turns[0].voiceprintId, voiceA.id);
 assert.equal(service.active.turns[1].speakerName, '更正乙');
-assert.equal(service.active.speakersList.length, 2);
+assert.equal(service.active.speakersList.filter((speaker) => /^sp\d+$/.test(speaker.id)).length, 2);
+assert.equal(service.active.speakersList.find((speaker) => speaker.id === 'staff')?.name, '工作人员');
 // Pure fillers stay in the raw disk archive, but never return to effective
 // transcript/context, even if a crash left an older turns.json behind.
 const filler = service.active.transcript[0];

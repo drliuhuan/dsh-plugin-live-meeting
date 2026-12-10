@@ -232,3 +232,16 @@ continuingAi.stream = async (request) => {
   return { text: '<<<t2>>>第二段。<<<end>>>' };
 };
 assert.deepEqual([...await continuingAi.refineTurns([{ id: 't1', text: '第一段' }, { id: 't2', text: '第二段' }], options)], [['t1', '第一段。'], ['t2', '第二段。']]);
+
+const usageReports = [];
+const usingProvider = new MeetingAi({ get(name) {
+  if (name === 'agentDefaultModel') return { currentSelection: () => ({ provider: 'test', model: 'test' }) };
+  if (name === 'llm') return { async *stream() {
+    yield { type: 'text-delta', text: '测试' };
+    yield { type: 'usage', usage: { inputTokens: 20, cacheReadTokens: 30, outputTokens: 5, reasoningTokens: 2 } };
+    yield { type: 'finish', reason: { kind: 'length' } };
+  } };
+} });
+usingProvider.onUsage = (usage) => usageReports.push(usage);
+await assert.rejects(usingProvider.stream({ messages: [], maxTokens: 5 }), { code: 'LLM_OUTPUT_TRUNCATED' });
+assert.deepEqual(usageReports, [{ tokens: 55, estimated: false }]);

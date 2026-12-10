@@ -47,6 +47,10 @@ Scroll up to view all turns. Speaker edits can apply to the selected turn and la
 
 Q&A preserves generated text and automatically continues after output truncation, using the full transcript on each request. Background refinement preserves existing transcripts and backs off after failures.
 
+Agenda order suggests labels for new voiceprints. Refinement uses the preceding two turns, the agenda and voiceprint metadata, and relabels only when a clear handoff or self-introduction supports the proposed identity. Manual labels are preserved. Every meeting includes a staff speaker.
+
+The meeting header shows total model tokens (K/M). Token counts appear below turns and individual transcript entries. Counts are estimated if the provider omits usage, and shared requests are apportioned across entries.
+
 ## License
 
 MIT

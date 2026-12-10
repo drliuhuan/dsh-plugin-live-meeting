@@ -366,6 +366,7 @@
       '.dshm-text[data-pending="true"]{color:var(--dsw-alias-label-secondary,#c7c7c7)}',
       '.dshm-translation{margin-top:3px;font-size:12px;line-height:1.55;color:var(--dsw-alias-label-tertiary,#a9a9a9);word-break:break-word}',
       '.dshm-raw{margin-top:4px;font-size:10.5px;color:var(--dsw-alias-label-caption,#777)}',
+      '.dshm-tokenNote{display:block;margin-top:3px;font-size:11px;color:var(--dsw-alias-label-caption,#777)}',
       '.dshm-raw summary{cursor:pointer;user-select:none}',
       '.dshm-raw p{margin:3px 0 0;color:var(--dsw-alias-label-tertiary,#9a9a9a);line-height:1.5}',
       '.dshm-recognizing{display:flex;align-items:center;gap:7px;padding:8px 14px;color:var(--dsw-alias-label-tertiary,#9a9a9a);font-size:11.5px}',
@@ -430,6 +431,11 @@
       'animation:dshm-spin .8s linear infinite;display:inline-block;vertical-align:-2px}',
       '@keyframes dshm-spin{to{transform:rotate(360deg)}}'
     ].join('');
+  }
+
+  function formatModelTokens(tokens) {
+    var count = Number(tokens) || 0;
+    return count >= 1000000 ? (count / 1000000).toFixed(2) + 'M' : (count / 1000).toFixed(count < 100 ? 3 : 2) + 'K';
   }
 
   function formatClock(ms) {
@@ -971,6 +977,10 @@
           );
         }
 
+        function tokenNote(tokens, estimated) {
+          return h('small', { className: 'dshm-tokenNote' }, (estimated ? '约 ' : '') + formatModelTokens(tokens) + ' Token');
+        }
+
         function Line(props) {
           var line = props.line;
           var corrected = line.text && line.text.length > 0 ? line.text : line.raw;
@@ -991,6 +1001,7 @@
               failed ? h('span', { className: 'dshm-pill', 'data-tone': 'bad' }, '校正失败') : null
             ),
             h('div', { className: 'dshm-text', 'data-pending': pending ? 'true' : 'false' }, corrected),
+            tokenNote(line.modelTokens, line.tokensEstimated),
             line.translation ? h('div', { className: 'dshm-translation' }, line.translation) : null,
             changed
               ? h('details', { className: 'dshm-raw' },
@@ -1025,7 +1036,7 @@
                   : undefined
               }, (speakerName || '未命名') + (canPick ? ' ▾' : '')),
               turn.speakerOrg ? h('span', { className: 'dshm-groupOrg' }, turn.speakerOrg) : null,
-              turn.speakerSuggested ? h('span', { className: 'dshm-pill', 'data-tone': 'busy' }, '日程推测') : null,
+              turn.speakerSuggested ? h('span', { className: 'dshm-pill', 'data-tone': 'busy' }, '发言人推测') : null,
               pending ? h('span', { className: 'dshm-pill', 'data-tone': 'busy' }, '校正中') : null,
               turn.refinedAt ? h('span', { className: 'dshm-pill', 'data-tone': 'good' }, '整段校正') : null,
               turn.correctionStatus === 'partial' ? h('span', { className: 'dshm-pill', 'data-tone': 'bad' }, '部分未校正') : null,
@@ -1093,6 +1104,8 @@
                   '从本段起同步该声纹的后续发言'))
               : null,
             h('div', { className: 'dshm-turnText', 'data-pending': pending ? 'true' : 'false' }, turn.text || (pending ? '识别中…' : '')),
+            tokenNote(segments.reduce(function (sum, line) { return sum + (line.modelTokens || 0); }, 0),
+              segments.some(function (line) { return line.tokensEstimated; })),
             turn.translation ? h('div', { className: 'dshm-translation' }, turn.translation) : null,
             segments.length > 0
               ? h('details', { className: 'dshm-raw' },
@@ -1100,7 +1113,7 @@
                 segments.map(function (segment) {
                   return h('div', { key: segment.id, className: 'dshm-segment' },
                     h('span', { className: 'dshm-segmentTime' }, formatClock(segment.startMs)),
-                    h('span', { className: 'dshm-segmentText' }, segment.raw || ''),
+                    h('span', { className: 'dshm-segmentText' }, segment.raw || '', tokenNote(segment.modelTokens, segment.tokensEstimated)),
                     props.onDeleteSegment
                       ? h('button', {
                         type: 'button', className: 'dshm-segDel',
@@ -1432,6 +1445,23 @@
               var meeting = Object.assign({}, next.active);
               var transcript = meeting.transcript ? meeting.transcript.slice() : [];
               var answers = meeting.answers ? meeting.answers.slice() : [];
+              if (type === 'token-usage') {
+                meeting.tokenUsage = { total: payload.total, estimated: payload.estimated };
+                var usageByLine = new Map((payload.lines || []).map(function (line) { return [line.id, line]; }));
+                function updateUsage(line) {
+                  var usage = usageByLine.get(line.id);
+                  return usage ? Object.assign({}, line, usage) : line;
+                }
+                if (usageByLine.size) {
+                  meeting.transcript = transcript.map(updateUsage);
+                  meeting.turns = (meeting.turns || []).map(function (turn) {
+                    return (turn.segments || []).some(function (line) { return usageByLine.has(line.id); })
+                      ? Object.assign({}, turn, { segments: turn.segments.map(updateUsage) }) : turn;
+                  });
+                }
+                next.active = meeting;
+                return next;
+              }
               if (type === 'status') {
                 meeting.status = payload.status || meeting.status;
                 if (payload.error) meeting.error = payload.error;
@@ -1588,7 +1618,7 @@
                 source.onopen = function () { setConnection('open'); };
                 source.onerror = function () { setConnection('reconnecting'); };
                 ['state', 'status', 'asr', 'speaker', 'agenda', 'turn', 'refine', 'capture', 'line', 'line-update', 'summary', 'answer',
-                  'answer-delta', 'settings', 'profile', 'script', 'warning', 'error', 'recognizing', 'recognized'].forEach(function (type) {
+                  'answer-delta', 'token-usage', 'settings', 'profile', 'script', 'warning', 'error', 'recognizing', 'recognized'].forEach(function (type) {
                   source.addEventListener(type, function (event) {
                     var payload;
                     try {
@@ -2612,7 +2642,9 @@
                   title: isLive ? '请先结束当前会议' : '新建会议',
                   onClick: startNewMeeting
                 }, busy === 'new' ? '新建中…' : '新建会议'),
-                h('span', { className: 'dshm-timer' }, startedAt ? formatClock(elapsed) : '')
+                h('span', { className: 'dshm-timer' }, startedAt ? formatClock(elapsed) : ''),
+                active && active.tokenUsage ? h('span', { className: 'dshm-muted', title: '本场插件模型调用累计用量，包含输入、输出及缓存用量' },
+                  '本场 ' + (active.tokenUsage.estimated ? '约 ' : '') + formatModelTokens(active.tokenUsage.total) + ' Token') : null
               )
             ),
 
