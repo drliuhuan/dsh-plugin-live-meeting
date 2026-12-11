@@ -53,6 +53,8 @@ The meeting header shows total model tokens (K/M). Token counts appear below tur
 
 Manually entered names and organizations stay in the meeting picker. The header shows recorded input, output, and cache hit rate. The per-meeting `token-usage.json` retains the latest 1,000 model and refinement diagnostics. The debug endpoint exposes the most recent 100. Older missing counters cannot be recovered.
 
+Q&A places the full transcript before changing material to improve DeepSeek implicit prefix reuse. The whole transcript is still sent. Actual cache hits depend on provider-reported usage. Per-purpose hit rates include only requests reporting cache counts, with coverage tracked separately.
+
 ## License
 
 MIT

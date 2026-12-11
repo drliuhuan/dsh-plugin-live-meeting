@@ -140,6 +140,12 @@ assert.ok(userText(requests[0]).length > 36000);
 assert.match(userText(requests[0]), /讲者0:.*讲者179:/s);
 assert.doesNotMatch(userText(requests[0]), /当前时间/);
 const qaInputChars = userText(requests[0]).length;
+const stableQuestionPrefix = userText(requests[0]).split('\n其他会议参考材料')[0];
+await ai.answer({ ...options, lines: qaLines, question: '另一个问题', summary: '新的纪要',
+  history: [{ question: '新的历史', text: '不同的回答' }],
+  sources: [{ url: 'https://example.org/another', title: '另一来源' }] });
+assert.equal(userText(requests.at(-1)).split('\n其他会议参考材料')[0], stableQuestionPrefix);
+
 
 // Material remains outside system messages for every writing style. User
 // preferences are distinct from evidence and may override default length.
@@ -221,6 +227,7 @@ assert.equal(await continuingAi.answer({ ...options, lines: qaLines, question: '
 assert.equal(deltas.join(''), '已生成的开头，接着写完。');
 assert.match(userText(continuationRequests[1]), /讲者0:.*讲者179:.*已生成的开头/s);
 assert.ok(continuationRequests[0].maxTokens > 2200);
+assert.ok(userText(continuationRequests[1]).startsWith(userText(continuationRequests[0]) + '\n'));
 
 let refineAttempts = 0;
 const refineDiagnostics = [];
