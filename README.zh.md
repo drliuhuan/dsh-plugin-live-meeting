@@ -55,6 +55,8 @@ dsh plugin --profile desktop add dsh-plugin-live-meeting
 
 问答把会议全文放在历史问答、纪要、外部资料和当前问题之前，以复用 DeepSeek 的隐式前缀缓存。全文仍随请求发送，实际命中以模型返回的用量为准。按用途记录的命中率只统计提供缓存计数的请求，并保留统计覆盖的请求数。
 
+问 AI 的外部检索默认关闭，需要时可在发送该问题前勾选联网。
+
 ## License
 
 MIT

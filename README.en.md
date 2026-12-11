@@ -55,6 +55,8 @@ Manually entered names and organizations stay in the meeting picker. The header 
 
 Q&A places the full transcript before changing material to improve DeepSeek implicit prefix reuse. The whole transcript is still sent. Actual cache hits depend on provider-reported usage. Per-purpose hit rates include only requests reporting cache counts, with coverage tracked separately.
 
+Online Q&A retrieval is off by default. Enable it for an individual question before sending.
+
 ## License
 
 MIT

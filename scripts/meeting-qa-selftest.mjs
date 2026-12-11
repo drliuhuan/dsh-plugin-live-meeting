@@ -59,7 +59,7 @@ try {
   };
   const answerCalls = [];
   service.ai.answer = async (options) => { answerCalls.push(options); options.onDelta('答案'); return '完整答案'; };
-  const { id } = await service.ask({ question: '立即回答测试' });
+  const { id } = await service.ask({ question: '立即回答测试', webSearch: true });
   service.answerNow(id);
   await tick();
   assert.equal(searchSignal.aborted, true);
@@ -71,11 +71,11 @@ try {
   assert.equal(service.active.answers[0].sources[0].url, source.url);
   await service.deleteAnswer(id);
   assert.equal(JSON.parse(await fs.readFile(path.join(root, 'answers.json'))).length, 0);
-  await service.ask({ question: '后续问题', webSearch: false });
+  await service.ask({ question: '后续问题' });
   await tick();
   assert.equal(answerCalls.at(-1).history.length, 0, 'deleted answers must not enter subsequent context');
 
-  const pending = await service.ask({ question: '删除检索中的问答' });
+  const pending = await service.ask({ question: '删除检索中的问答', webSearch: true });
   await service.deleteAnswer(pending.id);
   finishSearch({ sources: [source] });
   await tick();

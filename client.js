@@ -1340,6 +1340,7 @@
           var [modelError, setModelError] = React.useState('');
           var [form, setForm] = React.useState(defaultForm({}));
           var [question, setQuestion] = React.useState('');
+          var [questionWebSearch, setQuestionWebSearch] = React.useState(false);
           var [now, setNow] = React.useState(Date.now());
           var [recognizing, setRecognizing] = React.useState(null);
           var [devices, setDevices] = React.useState([]);
@@ -1371,6 +1372,7 @@
           var sseRef = React.useRef(null);
 
           var active = snapshot && snapshot.active ? snapshot.active : null;
+          React.useEffect(function () { setQuestionWebSearch(false); }, [active && active.id]);
           var transcript = active && Array.isArray(active.transcript) ? active.transcript : [];
           var turns = active && Array.isArray(active.turns) && active.turns.length > 0
             ? active.turns
@@ -2449,8 +2451,9 @@
             var value = (text === undefined ? question : text).trim();
             if (value.length === 0 || busy === 'ask') return;
             setBusy('ask');
-            api(API.ask, { question: value, webSearch: form.webSearch }).then(function () {
+            api(API.ask, { question: value, webSearch: form.webSearch && questionWebSearch }).then(function () {
               setQuestion('');
+              setQuestionWebSearch(false);
               setTab('qa');
               setStore({ tab: 'qa' });
             }).catch(function (error) {
@@ -3486,8 +3489,8 @@
               ),
               h('label', { className: 'dshm-check', style: { paddingTop: '5px' } },
                 h('input', {
-                  type: 'checkbox', checked: form.webSearch,
-                  onChange: function (event) { update('webSearch', event.target.checked); }
+                  type: 'checkbox', checked: form.webSearch && questionWebSearch, disabled: !form.webSearch || busy === 'ask',
+                  onChange: function (event) { setQuestionWebSearch(event.target.checked); }
                 }),
                 '回答时允许联网查资料'
               )
