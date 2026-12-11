@@ -142,6 +142,17 @@ assert.match(hostCuePrompt, /总结刚刚结束环节/);
 assert.match(hostCuePrompt, /张医生：我们做了 32 例/);
 const thanksCuePrompt = fullCuePrompt({ kind: 'thanks', role: 'speaker', entry: cueAgenda[2], entries: cueAgenda, userName: '我' });
 assert.match(thanksCuePrompt, /感谢主持人的介绍/);
+const chairEntries = [
+  { startMin: 540, endMin: 550, speaker: '李主席', topic: '开幕致辞' },
+  { startMin: 550, endMin: 590, speaker: '王讲者', topic: '专题演讲' },
+  { startMin: 590, endMin: 600, speaker: '李主席', topic: '大会总结' }
+];
+const chairCues = (minutes) => dueCues({ entries: chairEntries, role: 'chair', userName: '李主席', minutes });
+assert.deepEqual(chairCues(540).map((cue) => cue.kind), ['opening']);
+assert.deepEqual(chairCues(570), []);
+assert.deepEqual(chairCues(590).map((cue) => cue.kind), ['closing']);
+assert.match(buildScriptSystemPrompt({ role: 'chair' }), /## 大会致辞、## 大会总结/);
+
 assert.doesNotMatch(thanksCuePrompt, /总结刚刚结束环节/);
 
 // A five-minute opening address must be sized like a five-minute speech, not
@@ -281,6 +292,13 @@ assert.equal(other.created, true);
 assert.notEqual(other.id, first.id);
 clusterer.rename(first.id, '张医生', '市医院');
 assert.deepEqual(clusterer.list()[0].org, '市医院');
+const stable = new SpeakerClusterer({ threshold: 0.66 });
+const stableA = stable.assign(vector(0), 1800, 0, 1800);
+const stableB = stable.create(vector(0.5));
+assert.equal(stable.assign(vector(0.26), 1000, 1900, 2900).id, stableA.id);
+assert.equal(stable.find(stableA.id).count, 1, 'ambiguous fragments do not update the centroid');
+assert.equal(stable.assign(vector(0.5), 1800, 3100, 4900).id, stableB.id);
+
 
 // --- audio resampling and VAD --------------------------------------------
 const inputRate = 48000;
@@ -672,7 +690,19 @@ await fullQueue.asrQueue;
 assert.equal(finalCalls, 1);
 service.active.vad = { flush: () => [tailSegment] };
 service.active.micVad = { flush: () => [tailSegment] };
+Object.assign(service.active, { topic: '历史主题', domain: 'medical', glossary: '专用术语', role: 'chair',
+  organizer: '主办单位', undertaker: '承办单位', sponsor: '赞助单位' });
+service.lastSettings = normalizeSettings(service.active);
 await service.stop();
+assert.equal(service.active.organizer, '主办单位');
+assert.equal(service.active.role, 'chair');
+assert.equal(service.lastSettings.organizer, '');
+assert.equal(service.lastSettings.undertaker, '');
+assert.equal(service.lastSettings.sponsor, '');
+assert.equal(service.lastSettings.role, '');
+assert.equal(service.lastSettings.domain, 'general');
+assert.equal(service.lastSettings.glossary, '');
+assert.equal(service.pendingAgenda.entries.length, 0);
 assert.deepEqual(tailSources, ['loopback', 'mic']);
 let stoppedMic = false;
 service.active.status = 'listening';

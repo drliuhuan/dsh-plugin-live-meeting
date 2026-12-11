@@ -174,8 +174,10 @@ assert.ok(!requests[0].system.includes('张医生'));
 // Agenda extraction has a neutral schema, no invented example identities or
 // forced specialty. Invalid JSON surfaces an error instead of an empty agenda.
 requests.length = 0;
-ai.stream = async (request) => { requests.push(request); return { text: '{"title":"研讨会","domain":"medical","entries":[],"role":""}' }; };
-await ai.structureAgenda({ text: '会议日程', userName: '张医生' });
+ai.stream = async (request) => { requests.push(request); return { text: '{"title":"研讨会","domain":"medical","entries":[],"role":"chair","organizer":"主办甲","undertaker":"承办乙","sponsor":"赞助丙"}' }; };
+const agendaMetadata = await ai.structureAgenda({ text: '会议日程', userName: '张医生' });
+assert.deepEqual([agendaMetadata.role, agendaMetadata.organizer, agendaMetadata.undertaker, agendaMetadata.sponsor],
+  ['chair', '主办甲', '承办乙', '赞助丙']);
 assert.doesNotMatch(requests[0].system, /糖尿病|张医生|省医院/);
 assert.match(userText(requests[0]), /张医生/);
 ai.stream = async () => ({ text: '无法解析的回答' });

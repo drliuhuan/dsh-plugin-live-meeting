@@ -57,6 +57,8 @@ Q&A places the full transcript before changing material to improve DeepSeek impl
 
 Online Q&A retrieval is off by default. Enable it for an individual question before sending.
 
+Ending a meeting clears context for the next meeting and preserves it in history. Agenda recognition extracts the organizer, undertaking organization, and sponsor. Hosts generate transitions throughout the meeting. The chair generates an address and a closing summary. Adjacent segments with close voiceprint scores favor the previous group.
+
 ## License
 
 MIT
