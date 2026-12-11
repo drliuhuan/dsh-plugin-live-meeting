@@ -451,7 +451,8 @@ service.active = voiceMeeting;
 for (const line of voiceMeeting.transcript) service.recomposeTurn(voiceMeeting, service.findOrCreateTurn(voiceMeeting, line));
 await service.renameSpeaker(voiceA.id, '同一个误指定姓名', '同一单位');
 await service.renameSpeaker(voiceB.id, '同一个误指定姓名', '同一单位');
-assert.equal(voiceMeeting.speakersList.length, 2);
+assert.equal(voiceMeeting.speakersList.filter((speaker) => /^sp\d+$/.test(speaker.id)).length, 2);
+assert.equal(voiceMeeting.speakersList.filter((speaker) => speaker.source === 'manual-person' && speaker.name === '同一个误指定姓名').length, 1);
 assert.deepEqual(independentVoices.speakers.map((speaker) => Array.from(speaker.centroid)), centroidsBefore);
 await service.renameSpeaker(voiceA.id, '更正甲', '甲单位');
 assert.equal(voiceMeeting.turns[1].speakerName, '同一个误指定姓名');
@@ -520,6 +521,7 @@ assert.equal(service.active.turns[0].voiceprintId, voiceA.id);
 assert.equal(service.active.turns[1].speakerName, '更正乙');
 assert.equal(service.active.speakersList.filter((speaker) => /^sp\d+$/.test(speaker.id)).length, 2);
 assert.equal(service.active.speakersList.find((speaker) => speaker.id === 'staff')?.name, '工作人员');
+assert.ok(service.active.speakersList.some((speaker) => speaker.source === 'manual-person' && speaker.name === '仅本段名字' && speaker.org === '本段单位'));
 // Pure fillers stay in the raw disk archive, but never return to effective
 // transcript/context, even if a crash left an older turns.json behind.
 const filler = service.active.transcript[0];

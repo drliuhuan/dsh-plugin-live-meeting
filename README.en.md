@@ -51,6 +51,8 @@ Agenda order suggests labels for new voiceprints. Refinement uses the preceding 
 
 The meeting header shows total model tokens (K/M). Token counts appear below turns and individual transcript entries. Counts are estimated if the provider omits usage, and shared requests are apportioned across entries.
 
+Manually entered names and organizations stay in the meeting picker. The header shows recorded input, output, and cache hit rate. The per-meeting `token-usage.json` retains the latest 1,000 model and refinement diagnostics. The debug endpoint exposes the most recent 100. Older missing counters cannot be recovered.
+
 ## License
 
 MIT

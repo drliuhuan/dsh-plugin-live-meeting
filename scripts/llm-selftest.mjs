@@ -223,6 +223,7 @@ assert.match(userText(continuationRequests[1]), /讲者0:.*讲者179:.*已生成
 assert.ok(continuationRequests[0].maxTokens > 2200);
 
 let refineAttempts = 0;
+const refineDiagnostics = [];
 continuingAi.stream = async (request) => {
   refineAttempts += 1;
   if (refineAttempts === 1) throw Object.assign(new Error('length'), {
@@ -231,7 +232,12 @@ continuingAi.stream = async (request) => {
   assert.doesNotMatch(userText(request), /"id":"t1"/);
   return { text: '<<<t2>>>第二段。<<<end>>>' };
 };
-assert.deepEqual([...await continuingAi.refineTurns([{ id: 't1', text: '第一段' }, { id: 't2', text: '第二段' }], options)], [['t1', '第一段。'], ['t2', '第二段。']]);
+assert.deepEqual([...await continuingAi.refineTurns([{ id: 't1', text: '第一段' }, { id: 't2', text: '第二段' }], { ...options, onRefineDiagnostic: (details) => refineDiagnostics.push(details) })], [['t1', '第一段。'], ['t2', '第二段。']]);
+
+assert.deepEqual(refineDiagnostics.map(({ targetIds, parsedIds, errorCode }) => ({ targetIds, parsedIds, errorCode })), [
+  { targetIds: ['t1', 't2'], parsedIds: ['t1'], errorCode: 'LLM_OUTPUT_TRUNCATED' },
+  { targetIds: ['t2'], parsedIds: ['t2'], errorCode: null }
+]);
 
 const usageReports = [];
 const usingProvider = new MeetingAi({ get(name) {
@@ -244,4 +250,7 @@ const usingProvider = new MeetingAi({ get(name) {
 } });
 usingProvider.onUsage = (usage) => usageReports.push(usage);
 await assert.rejects(usingProvider.stream({ messages: [], maxTokens: 5 }), { code: 'LLM_OUTPUT_TRUNCATED' });
-assert.deepEqual(usageReports, [{ tokens: 55, estimated: false }]);
+assert.equal(usageReports.length, 1);
+const { tokens, input, output, cacheRead, cacheHitRate, reasoning, finish, estimated } = usageReports[0];
+assert.deepEqual({ tokens, input, output, cacheRead, cacheHitRate, reasoning, finish, estimated },
+  { tokens: 55, input: 50, output: 5, cacheRead: 30, cacheHitRate: 0.6, reasoning: 2, finish: 'length', estimated: false });

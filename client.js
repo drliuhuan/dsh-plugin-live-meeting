@@ -1051,11 +1051,11 @@
             ),
             props.menu && canPick
               ? h('div', { className: 'dshm-menu dshm-menuInline' },
-                roster.length > 0 ? h('div', { className: 'dshm-menuLabel' }, '与会人员（来自日程）') : null,
+                roster.length > 0 ? h('div', { className: 'dshm-menuLabel' }, '日程与已标注人员') : null,
                 roster.map(function (person) {
                   return h('button', {
-                    key: 'r:' + person.name, type: 'button', className: 'dshm-menuItem',
-                    'data-current': turn.speakerName === person.name ? 'true' : 'false',
+                    key: 'r:' + JSON.stringify([person.name, person.org]), type: 'button', className: 'dshm-menuItem',
+                    'data-current': turn.speakerName === person.name && (turn.speakerOrg || '') === person.org ? 'true' : 'false',
                     onClick: function () {
                       // Picking a name from the agenda is the main path for
                       // "this voice is that person": honor the sync checkbox too.
@@ -1446,7 +1446,8 @@
               var transcript = meeting.transcript ? meeting.transcript.slice() : [];
               var answers = meeting.answers ? meeting.answers.slice() : [];
               if (type === 'token-usage') {
-                meeting.tokenUsage = { total: payload.total, estimated: payload.estimated };
+                meeting.tokenUsage = Object.assign({}, payload);
+                delete meeting.tokenUsage.lines;
                 var usageByLine = new Map((payload.lines || []).map(function (line) { return [line.id, line]; }));
                 function updateUsage(line) {
                   var usage = usageByLine.get(line.id);
@@ -2522,7 +2523,7 @@
               name = String(name || '').trim();
               org = String(org || '').trim();
               if (!name && !org) return;
-              var key = normalizePersonName(name) || ('org:' + normalizePersonName(org));
+              var key = JSON.stringify([normalizePersonName(name), normalizePersonName(org)]);
               if (seen[key]) return;
               seen[key] = true;
               list.push({ name: name || org, org: name ? org : '' });
@@ -2542,6 +2543,13 @@
                   push(part, entry.org);
                 });
               }
+            });
+            (active && active.speakers || []).forEach(function (speaker) {
+              if (speaker.source === 'manual-person') push(speaker.name, speaker.org);
+            });
+            turns.forEach(function (turn) {
+              if (turn.speakerId === 'self' || !turn.speakerName || turn.speakerSuggested || /^发言人\s*\d+$/.test(turn.speakerName)) return;
+              push(turn.speakerName, turn.speakerOrg);
             });
             return list;
           })();
@@ -2644,7 +2652,10 @@
                 }, busy === 'new' ? '新建中…' : '新建会议'),
                 h('span', { className: 'dshm-timer' }, startedAt ? formatClock(elapsed) : ''),
                 active && active.tokenUsage ? h('span', { className: 'dshm-muted', title: '本场插件模型调用累计用量，包含输入、输出及缓存用量' },
-                  '本场 ' + (active.tokenUsage.estimated ? '约 ' : '') + formatModelTokens(active.tokenUsage.total) + ' Token') : null
+                  '本场 ' + (active.tokenUsage.estimated ? '约 ' : '') + formatModelTokens(active.tokenUsage.total) + ' Token'
+                  + (typeof active.tokenUsage.input === 'number' ? ' · 输入 ' + formatModelTokens(active.tokenUsage.input)
+                    + ' · 输出 ' + formatModelTokens(active.tokenUsage.output)
+                    + ' · 缓存 ' + (active.tokenUsage.cacheHitRate == null ? '未知' : (100 * active.tokenUsage.cacheHitRate).toFixed(1) + '%') : '')) : null
               )
             ),
 
@@ -3205,7 +3216,7 @@
                 return h(Turn, {
                   key: turn.id,
                   turn: turn,
-                  speakers: active && Array.isArray(active.speakers) ? active.speakers : [],
+                  speakers: active && Array.isArray(active.speakers) ? active.speakers.filter(function (speaker) { return speaker.source !== 'manual-person'; }) : [],
                   roster: participantRoster,
                   menu: speakerMenuTurn === turn.id,
                   onToggleMenu: function (id) { setSpeakerMenuTurn(speakerMenuTurn === id ? '' : id); },
