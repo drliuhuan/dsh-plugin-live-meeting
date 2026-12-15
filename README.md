@@ -18,6 +18,8 @@ DeepSeek Harness（DSH）的会议助手：本地实时转写系统声音，结�
 dsh plugin --profile desktop add dsh-plugin-live-meeting
 ```
 
+需要 DSH 0.3.x（`engines.dsh: ^0.3.0-rc.2`；已在 0.3.0-rc.2 上验证）。
+
 安装后，在 DSH 配置好默认模型与账号，点击会话右上角「会议助手」打开面板。
 
 ## 开始使用
