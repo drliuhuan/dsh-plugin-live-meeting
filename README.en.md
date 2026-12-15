@@ -18,7 +18,7 @@ Install and enable this plugin and the official **Voice Input** bundle in DSH's 
 dsh plugin --profile desktop add dsh-plugin-live-meeting
 ```
 
-Requires DSH 0.3.x (`engines.dsh: ^0.3.0-rc.2`; verified with 0.3.0-rc.2).
+Requires DSH 0.2.0 or later (`engines.dsh: >=0.2.0-0`; verified with 0.3.0-rc.2).
 
 Configure DSH's default model and account, then open **会议助手** from the session header.
 
