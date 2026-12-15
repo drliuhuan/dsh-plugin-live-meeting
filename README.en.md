@@ -53,6 +53,14 @@ Agenda order suggests labels for new voiceprints. Refinement uses the preceding 
 
 The meeting header shows total model tokens (K/M). Token counts appear below turns and individual transcript entries. Counts are estimated if the provider omits usage, and shared requests are apportioned across entries.
 
+Manually entered names and organizations stay in the meeting picker. The header shows recorded input, output, and cache hit rate. The per-meeting `token-usage.json` retains the latest 1,000 model and refinement diagnostics. The debug endpoint exposes the most recent 100. Older missing counters cannot be recovered.
+
+Q&A places the full transcript before changing material to improve DeepSeek implicit prefix reuse. The whole transcript is still sent. Actual cache hits depend on provider-reported usage. Per-purpose hit rates include only requests reporting cache counts, with coverage tracked separately.
+
+Online Q&A retrieval is off by default. Enable it for an individual question before sending.
+
+Ending a meeting clears context for the next meeting and preserves it in history. Agenda recognition extracts the organizer, undertaking organization, and sponsor. Hosts generate transitions throughout the meeting. The chair generates an address and a closing summary. Adjacent segments with close voiceprint scores favor the previous group.
+
 ## License
 
 MIT

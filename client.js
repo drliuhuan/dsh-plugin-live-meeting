@@ -50,6 +50,7 @@
   var ROLES = [
     { id: '', label: '未设置' },
     { id: 'host', label: '主持人' },
+    { id: 'chair', label: '大会主席' },
     { id: 'speaker', label: '讲者' },
     { id: 'panelist', label: '讨论嘉宾' },
     { id: 'attendee', label: '参会者' }
@@ -704,7 +705,9 @@
 
   function saveForm(form) {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(form));
+      var devices = {};
+      ['deviceId', 'micDeviceId', 'micMode', 'speakerThreshold', 'sensitivity'].forEach(function (key) { devices[key] = form[key]; });
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(devices));
     } catch {
       /* private mode */
     }
@@ -717,6 +720,9 @@
       role: typeof source.role === 'string' ? source.role : '',
       domain: typeof source.domain === 'string' ? source.domain : 'general',
       customDomain: typeof source.customDomain === 'string' ? source.customDomain : '',
+      organizer: source.organizer || '',
+      undertaker: source.undertaker || '',
+      sponsor: source.sponsor || '',
       topic: typeof source.topic === 'string' ? source.topic : '',
       glossary: typeof source.glossary === 'string' ? source.glossary : '',
       targetLang: typeof source.targetLang === 'string' ? source.targetLang : 'off',
@@ -741,6 +747,9 @@
       role: active.role || '',
       domain: active.domain || 'general',
       customDomain: active.customDomain || '',
+      organizer: active.organizer || '',
+      undertaker: active.undertaker || '',
+      sponsor: active.sponsor || '',
       topic: active.topic || '',
       glossary: active.glossary || '',
       targetLang: active.targetLang || 'off',
@@ -1051,11 +1060,11 @@
             ),
             props.menu && canPick
               ? h('div', { className: 'dshm-menu dshm-menuInline' },
-                roster.length > 0 ? h('div', { className: 'dshm-menuLabel' }, '与会人员（来自日程）') : null,
+                roster.length > 0 ? h('div', { className: 'dshm-menuLabel' }, '日程与已标注人员') : null,
                 roster.map(function (person) {
                   return h('button', {
-                    key: 'r:' + person.name, type: 'button', className: 'dshm-menuItem',
-                    'data-current': turn.speakerName === person.name ? 'true' : 'false',
+                    key: 'r:' + JSON.stringify([person.name, person.org]), type: 'button', className: 'dshm-menuItem',
+                    'data-current': turn.speakerName === person.name && (turn.speakerOrg || '') === person.org ? 'true' : 'false',
                     onClick: function () {
                       // Picking a name from the agenda is the main path for
                       // "this voice is that person": honor the sync checkbox too.
@@ -1340,6 +1349,7 @@
           var [modelError, setModelError] = React.useState('');
           var [form, setForm] = React.useState(defaultForm({}));
           var [question, setQuestion] = React.useState('');
+          var [questionWebSearch, setQuestionWebSearch] = React.useState(false);
           var [now, setNow] = React.useState(Date.now());
           var [recognizing, setRecognizing] = React.useState(null);
           var [devices, setDevices] = React.useState([]);
@@ -1371,6 +1381,7 @@
           var sseRef = React.useRef(null);
 
           var active = snapshot && snapshot.active ? snapshot.active : null;
+          React.useEffect(function () { setQuestionWebSearch(false); }, [active && active.id]);
           var transcript = active && Array.isArray(active.transcript) ? active.transcript : [];
           var turns = active && Array.isArray(active.turns) && active.turns.length > 0
             ? active.turns
@@ -1446,7 +1457,8 @@
               var transcript = meeting.transcript ? meeting.transcript.slice() : [];
               var answers = meeting.answers ? meeting.answers.slice() : [];
               if (type === 'token-usage') {
-                meeting.tokenUsage = { total: payload.total, estimated: payload.estimated };
+                meeting.tokenUsage = Object.assign({}, payload);
+                delete meeting.tokenUsage.lines;
                 var usageByLine = new Map((payload.lines || []).map(function (line) { return [line.id, line]; }));
                 function updateUsage(line) {
                   var usage = usageByLine.get(line.id);
@@ -1649,15 +1661,25 @@
 
           React.useEffect(function () {
             if (!snapshot) return;
-            var id = snapshot.active ? snapshot.active.id : 'none';
+            var ended = snapshot.active && ['ended', 'error'].includes(snapshot.active.status);
+            var id = snapshot.active ? snapshot.active.id + (ended ? ':ended' : '') : 'none';
             if (initializedRef.current && activeIdRef.current === id) return;
             initializedRef.current = true;
             activeIdRef.current = id;
             var saved = readSavedForm();
-            var base = snapshot.active ? formFromActive(snapshot.active) : defaultForm(snapshot.settings);
-            if (!snapshot.active && saved) base = Object.assign(base, saved);
+            var base = snapshot.active && !ended ? formFromActive(snapshot.active) : defaultForm(snapshot.settings);
+            if (!snapshot.active && saved) {
+              ['deviceId', 'micDeviceId', 'micMode', 'speakerThreshold', 'sensitivity'].forEach(function (key) {
+                if (saved[key] !== undefined) base[key] = saved[key];
+              });
+            }
+            if (ended) {
+              setAgendaFilename('');
+              setAgendaSource('');
+              setRowsDirty(false);
+            }
             setForm(base);
-            var agenda = snapshot.active ? snapshot.active.agenda : snapshot.agenda;
+            var agenda = ended ? snapshot.pendingAgenda : snapshot.active ? snapshot.active.agenda : snapshot.agenda;
             setAgendaDraft(agendaBodyText(agenda));
             setAgendaWarnings(agenda && Array.isArray(agenda.warnings) ? agenda.warnings : []);
           }, [snapshot]);
@@ -2003,8 +2025,8 @@
             });
           }
 
-          function requestCue(index) {
-            api(API.cue, { index: index }).then(function (payload) {
+          function requestCue(index, kind) {
+            api(API.cue, { index: index, kind: kind }).then(function (payload) {
               if (payload.state) setSnapshot(payload.state);
               notify('正在按当前进度生成串词…');
             }).catch(function (error) {
@@ -2138,6 +2160,13 @@
                 next.topic = settings.topic;
                 changed = true;
               }
+              ['organizer', 'undertaker', 'sponsor', 'customDomain'].forEach(function (key) {
+                if (!String(current[key] || '').trim() && settings[key]) { next[key] = settings[key]; changed = true; }
+              });
+              if (current.domain === 'general' && settings.domain && settings.domain !== 'general') {
+                next.domain = settings.domain;
+                changed = true;
+              }
               if (!current.role && typeof settings.role === 'string' && settings.role) {
                 next.role = settings.role;
                 changed = true;
@@ -2145,18 +2174,16 @@
               return changed ? next : current;
             });
           }, [snapshot && snapshot.settings
-            ? String(snapshot.settings.role || '') + '|' + String(snapshot.settings.topic || '')
+            ? JSON.stringify(['role', 'topic', 'domain', 'customDomain', 'organizer', 'undertaker', 'sponsor'].map(function (key) { return snapshot.settings[key]; }))
             : '']);
 
           // Keep the editable agenda table in sync with the Host, unless the
           // user is in the middle of editing it.
           React.useEffect(function () {
             if (!snapshot || rowsDirty) return;
-            var source = snapshot.active ? snapshot.active.agenda : snapshot.agenda;
+            var source = snapshot.agenda;
             setAgendaRows(rowsFromEntries(source && source.entries));
-          }, [snapshot && (snapshot.active ? snapshot.active.agenda : snapshot.agenda)
-            ? (snapshot.active ? snapshot.active.agenda : snapshot.agenda).updatedAt
-            : 0, rowsDirty]);
+          }, [snapshot && snapshot.agenda ? snapshot.agenda.updatedAt : 0, rowsDirty]);
 
           function updateRow(index, field, value) {
             setAgendaRows(function (current) {
@@ -2233,6 +2260,7 @@
               domain: form.domain,
               customDomain: form.customDomain,
               role: form.role,
+              organizer: form.organizer, undertaker: form.undertaker, sponsor: form.sponsor,
               text: agendaDraft
             }).then(function (payload) {
               if (payload.state) setSnapshot(payload.state);
@@ -2448,8 +2476,9 @@
             var value = (text === undefined ? question : text).trim();
             if (value.length === 0 || busy === 'ask') return;
             setBusy('ask');
-            api(API.ask, { question: value, webSearch: form.webSearch }).then(function () {
+            api(API.ask, { question: value, webSearch: form.webSearch && questionWebSearch }).then(function () {
               setQuestion('');
+              setQuestionWebSearch(false);
               setTab('qa');
               setStore({ tab: 'qa' });
             }).catch(function (error) {
@@ -2468,12 +2497,14 @@
           // The host writes the connective tissue for the whole agenda; the
           // other roles only get their own session.  The Host snapshot wins;
           // the setup form is only a fallback before the settings are saved.
-          function isHostRole() {
+          function currentWritingRole() {
             var settingsRole = snapshot && snapshot.settings ? String(snapshot.settings.role || '') : '';
             var activeRole = active ? String(active.role || '') : '';
-            var role = settingsRole || activeRole || (form ? String(form.role || '') : '');
-            return role === 'host';
+            var role = activeRole || settingsRole || (form ? String(form.role || '') : '');
+            return role;
           }
+
+          function isHostRole() { return currentWritingRole() === 'host'; }
 
           function retryCorrections() {
             api(API.retryCorrection, {}).then(function (payload) {
@@ -2513,7 +2544,7 @@
           var asr = snapshot && snapshot.asr ? snapshot.asr : null;
           var services = snapshot && snapshot.services ? snapshot.services : {};
           var progress = prepareProgress(asr);
-          var agenda = snapshot ? (snapshot.active ? snapshot.active.agenda : snapshot.agenda) : null;
+          var agenda = snapshot ? (snapshot.active && !showSettings && !wizardVisible ? snapshot.active.agenda : snapshot.agenda) : null;
           var agendaEntries = agenda && Array.isArray(agenda.entries) ? agenda.entries : [];
           var participantRoster = (function () {
             var seen = {};
@@ -2522,7 +2553,7 @@
               name = String(name || '').trim();
               org = String(org || '').trim();
               if (!name && !org) return;
-              var key = normalizePersonName(name) || ('org:' + normalizePersonName(org));
+              var key = JSON.stringify([normalizePersonName(name), normalizePersonName(org)]);
               if (seen[key]) return;
               seen[key] = true;
               list.push({ name: name || org, org: name ? org : '' });
@@ -2542,6 +2573,13 @@
                   push(part, entry.org);
                 });
               }
+            });
+            (active && active.speakers || []).forEach(function (speaker) {
+              if (speaker.source === 'manual-person') push(speaker.name, speaker.org);
+            });
+            turns.forEach(function (turn) {
+              if (turn.speakerId === 'self' || !turn.speakerName || turn.speakerSuggested || /^发言人\s*\d+$/.test(turn.speakerName)) return;
+              push(turn.speakerName, turn.speakerOrg);
             });
             return list;
           })();
@@ -2644,7 +2682,10 @@
                 }, busy === 'new' ? '新建中…' : '新建会议'),
                 h('span', { className: 'dshm-timer' }, startedAt ? formatClock(elapsed) : ''),
                 active && active.tokenUsage ? h('span', { className: 'dshm-muted', title: '本场插件模型调用累计用量，包含输入、输出及缓存用量' },
-                  '本场 ' + (active.tokenUsage.estimated ? '约 ' : '') + formatModelTokens(active.tokenUsage.total) + ' Token') : null
+                  '本场 ' + (active.tokenUsage.estimated ? '约 ' : '') + formatModelTokens(active.tokenUsage.total) + ' Token'
+                  + (typeof active.tokenUsage.input === 'number' ? ' · 输入 ' + formatModelTokens(active.tokenUsage.input)
+                    + ' · 输出 ' + formatModelTokens(active.tokenUsage.output)
+                    + ' · 缓存 ' + (active.tokenUsage.cacheHitRate == null ? '未知' : (100 * active.tokenUsage.cacheHitRate).toFixed(1) + '%') : '')) : null
               )
             ),
 
@@ -2801,6 +2842,7 @@
                     className: 'dshm-select', value: form.role,
                     onChange: function (event) { update('role', event.target.value); }
                   }, ROLES.map(function (item) { return h('option', { key: item.id, value: item.id }, item.label); })))),
+                h('div', { className: 'dshm-grid' }, meetingOrganizationFields()),
                 renderAgendaTable(),
                 microphoneSelect(false),
                 h('div', { className: 'dshm-row', style: { marginTop: '8px' } },
@@ -2943,6 +2985,15 @@
             );
           }
 
+          function meetingOrganizationFields() {
+            return [['organizer', '主办方'], ['undertaker', '承办方'], ['sponsor', '赞助方']].map(function (item) {
+              return h('div', { key: item[0] }, field(item[1], h('input', {
+                className: 'dshm-input', value: form[item[0]], maxLength: 300,
+                onChange: function (event) { update(item[0], event.target.value); }
+              })));
+            });
+          }
+
           function renderSettings() {
             return h('div', { className: 'dshm-section' },
               h('div', { className: 'dshm-card' },
@@ -3021,6 +3072,7 @@
                     return h('option', { key: device.id, value: device.id }, device.name);
                   }))))
                 ),
+                h('div', { className: 'dshm-grid' }, meetingOrganizationFields()),
                 h('div', { style: { marginTop: '8px' } },
                   h('label', { className: 'dshm-check' },
                     h('input', { type: 'checkbox', checked: form.webSearch, onChange: function (event) { update('webSearch', event.target.checked); } }),
@@ -3205,7 +3257,7 @@
                 return h(Turn, {
                   key: turn.id,
                   turn: turn,
-                  speakers: active && Array.isArray(active.speakers) ? active.speakers : [],
+                  speakers: active && Array.isArray(active.speakers) ? active.speakers.filter(function (speaker) { return speaker.source !== 'manual-person'; }) : [],
                   roster: participantRoster,
                   menu: speakerMenuTurn === turn.id,
                   onToggleMenu: function (id) { setSpeakerMenuTurn(speakerMenuTurn === id ? '' : id); },
@@ -3278,6 +3330,7 @@
             var savedProfile = snapshot && snapshot.profile ? snapshot.profile : {};
             var userName = (savedProfile.userName || '').trim();
             var host = isHostRole();
+            var chair = currentWritingRole() === 'chair';
             var ownEntries = userName
               ? agendaEntries.filter(function (entry) {
                 return agendaEntryPersonNames(entry).some(function (personName) {
@@ -3309,7 +3362,7 @@
               blocked = host
                 ? '先在设置里填写「我的姓名」；主持词以「我」的口吻写，需要你的姓名。'
                 : '先在设置里填写「我的姓名」，才会生成属于你的讲词与串词。';
-            } else if (!host && ownEntries.length === 0) {
+            } else if (!host && !chair && ownEntries.length === 0) {
               blocked = '日程里没有出现“' + userName + '”，所以不生成讲词。请让日程里的讲者写法与你的姓名一致，或修改日程/姓名后重试。';
             }
 
@@ -3328,9 +3381,10 @@
                   });
                 var cueChips = host
                   ? agendaEntries.map(function (entry, index) { return { entry: entry, index: index }; })
-                  : ownWithIndex;
+                  : chair ? [{ entry: agendaEntries[0], index: 0, kind: 'opening' },
+                    { entry: agendaEntries[agendaEntries.length - 1], index: agendaEntries.length - 1, kind: 'closing' }] : ownWithIndex;
                 return h('div', { className: 'dshm-card' },
-                  h('div', { className: 'dshm-cardTitle' }, host ? '主持人串词' : '我的串词'),
+                  h('div', { className: 'dshm-cardTitle' }, host ? '主持人串词' : chair ? '大会主席致辞与总结' : '我的串词'),
                   host ? h('p', { className: 'dshm-muted' }, '主持人：将包含各环节衔接、发言人总结与讨论嘉宾衔接。') : null,
                   cues.length > 0
                     ? cues.slice().sort(function (a, b) { return (a.at || 0) - (b.at || 0); }).map(function (cue) {
@@ -3349,7 +3403,7 @@
                             ? h('div', { className: 'dshm-warning' }, cue.error || '生成失败')
                             : h('p', { className: 'dshm-cueText' }, cue.markdown));
                     })
-                    : h('p', { className: 'dshm-muted' }, host
+                    : h('p', { className: 'dshm-muted' }, chair ? '大会主席可生成致辞与大会总结。' : host
                       ? (active
                         ? '还没有串词。可以为下面每个环节立即生成，或点「重新生成」结合实时转写与纪要生成。'
                         : '开始听会后，可以结合实时转写为每个环节生成串词。')
@@ -3360,9 +3414,9 @@
                     ? h('div', { className: 'dshm-chips', style: { marginTop: '6px' } },
                       cueChips.map(function (item) {
                         return h('button', {
-                          key: 'cue' + item.index, type: 'button', className: 'dshm-chip',
-                          onClick: function () { requestCue(item.index); }
-                        }, '立即生成：' + (agendaEntryText(item.entry) || (host ? '这个环节' : '我的环节')));
+                          key: 'cue' + item.index + (item.kind || ''), type: 'button', className: 'dshm-chip',
+                          onClick: function () { requestCue(item.index, item.kind); }
+                        }, '立即生成：' + (item.kind === 'opening' ? '大会致辞' : item.kind === 'closing' ? '大会总结' : agendaEntryText(item.entry) || (host ? '这个环节' : '我的环节')));
                       }))
                     : null
                 );
@@ -3475,8 +3529,8 @@
               ),
               h('label', { className: 'dshm-check', style: { paddingTop: '5px' } },
                 h('input', {
-                  type: 'checkbox', checked: form.webSearch,
-                  onChange: function (event) { update('webSearch', event.target.checked); }
+                  type: 'checkbox', checked: form.webSearch && questionWebSearch, disabled: !form.webSearch || busy === 'ask',
+                  onChange: function (event) { setQuestionWebSearch(event.target.checked); }
                 }),
                 '回答时允许联网查资料'
               )

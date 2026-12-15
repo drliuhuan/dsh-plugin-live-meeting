@@ -140,6 +140,12 @@ assert.ok(userText(requests[0]).length > 36000);
 assert.match(userText(requests[0]), /讲者0:.*讲者179:/s);
 assert.doesNotMatch(userText(requests[0]), /当前时间/);
 const qaInputChars = userText(requests[0]).length;
+const stableQuestionPrefix = userText(requests[0]).split('\n其他会议参考材料')[0];
+await ai.answer({ ...options, lines: qaLines, question: '另一个问题', summary: '新的纪要',
+  history: [{ question: '新的历史', text: '不同的回答' }],
+  sources: [{ url: 'https://example.org/another', title: '另一来源' }] });
+assert.equal(userText(requests.at(-1)).split('\n其他会议参考材料')[0], stableQuestionPrefix);
+
 
 // Material remains outside system messages for every writing style. User
 // preferences are distinct from evidence and may override default length.
@@ -168,8 +174,10 @@ assert.ok(!requests[0].system.includes('张医生'));
 // Agenda extraction has a neutral schema, no invented example identities or
 // forced specialty. Invalid JSON surfaces an error instead of an empty agenda.
 requests.length = 0;
-ai.stream = async (request) => { requests.push(request); return { text: '{"title":"研讨会","domain":"medical","entries":[],"role":""}' }; };
-await ai.structureAgenda({ text: '会议日程', userName: '张医生' });
+ai.stream = async (request) => { requests.push(request); return { text: '{"title":"研讨会","domain":"medical","entries":[],"role":"chair","organizer":"主办甲","undertaker":"承办乙","sponsor":"赞助丙"}' }; };
+const agendaMetadata = await ai.structureAgenda({ text: '会议日程', userName: '张医生' });
+assert.deepEqual([agendaMetadata.role, agendaMetadata.organizer, agendaMetadata.undertaker, agendaMetadata.sponsor],
+  ['chair', '主办甲', '承办乙', '赞助丙']);
 assert.doesNotMatch(requests[0].system, /糖尿病|张医生|省医院/);
 assert.match(userText(requests[0]), /张医生/);
 ai.stream = async () => ({ text: '无法解析的回答' });
@@ -221,8 +229,10 @@ assert.equal(await continuingAi.answer({ ...options, lines: qaLines, question: '
 assert.equal(deltas.join(''), '已生成的开头，接着写完。');
 assert.match(userText(continuationRequests[1]), /讲者0:.*讲者179:.*已生成的开头/s);
 assert.ok(continuationRequests[0].maxTokens > 2200);
+assert.ok(userText(continuationRequests[1]).startsWith(userText(continuationRequests[0]) + '\n'));
 
 let refineAttempts = 0;
+const refineDiagnostics = [];
 continuingAi.stream = async (request) => {
   refineAttempts += 1;
   if (refineAttempts === 1) throw Object.assign(new Error('length'), {
@@ -231,7 +241,12 @@ continuingAi.stream = async (request) => {
   assert.doesNotMatch(userText(request), /"id":"t1"/);
   return { text: '<<<t2>>>第二段。<<<end>>>' };
 };
-assert.deepEqual([...await continuingAi.refineTurns([{ id: 't1', text: '第一段' }, { id: 't2', text: '第二段' }], options)], [['t1', '第一段。'], ['t2', '第二段。']]);
+assert.deepEqual([...await continuingAi.refineTurns([{ id: 't1', text: '第一段' }, { id: 't2', text: '第二段' }], { ...options, onRefineDiagnostic: (details) => refineDiagnostics.push(details) })], [['t1', '第一段。'], ['t2', '第二段。']]);
+
+assert.deepEqual(refineDiagnostics.map(({ targetIds, parsedIds, errorCode }) => ({ targetIds, parsedIds, errorCode })), [
+  { targetIds: ['t1', 't2'], parsedIds: ['t1'], errorCode: 'LLM_OUTPUT_TRUNCATED' },
+  { targetIds: ['t2'], parsedIds: ['t2'], errorCode: null }
+]);
 
 const usageReports = [];
 const usingProvider = new MeetingAi({ get(name) {
@@ -244,4 +259,7 @@ const usingProvider = new MeetingAi({ get(name) {
 } });
 usingProvider.onUsage = (usage) => usageReports.push(usage);
 await assert.rejects(usingProvider.stream({ messages: [], maxTokens: 5 }), { code: 'LLM_OUTPUT_TRUNCATED' });
-assert.deepEqual(usageReports, [{ tokens: 55, estimated: false }]);
+assert.equal(usageReports.length, 1);
+const { tokens, input, output, cacheRead, cacheHitRate, reasoning, finish, estimated } = usageReports[0];
+assert.deepEqual({ tokens, input, output, cacheRead, cacheHitRate, reasoning, finish, estimated },
+  { tokens: 55, input: 50, output: 5, cacheRead: 30, cacheHitRate: 0.6, reasoning: 2, finish: 'length', estimated: false });
